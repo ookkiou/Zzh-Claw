@@ -8,6 +8,7 @@ import json
 import uuid
 import tempfile
 from datetime import datetime
+from threading import Lock
 from typing import List, Dict, Any, Optional, Callable
 from dataclasses import dataclass, asdict
 
@@ -105,6 +106,9 @@ class Session:
 
 class SessionManager:
     """会话管理器"""
+
+    # Web 的 REST 改名和后台 Agent 可能同时更新标题。
+    title_lock = Lock()
 
     def __init__(self, storage_dir: str = "~/.zzhclaw/sessions"):
         self.storage_dir = os.path.expanduser(storage_dir)

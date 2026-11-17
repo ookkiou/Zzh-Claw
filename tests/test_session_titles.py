@@ -284,7 +284,10 @@ def test_open_web_tabs_share_the_first_generated_title(tmp_path, monkeypatch):
             assert not any(e["type"] == "session_title" for e in events)
             start = next(e for e in events if e["type"] == "chat_started")
             assert start["name"] == "修复登录接口"
-            assert [m["content"] for m in start["messages"]] == ["第一个标签页", "回答一"]
+            assert [m["content"] for m in start["messages"]] == [
+                "第一个标签页",
+                "回答一",
+            ]
         session = client.get(f"/api/sessions/{session_id}/messages").json()
         assert session["name"] == "修复登录接口"
         assert [
@@ -340,3 +343,46 @@ def test_manual_rename_after_disconnect_wins_over_pending_title(tmp_path, monkey
             client.get(f"/api/sessions/{session_id}/messages").json()["name"]
             == "改名成功"
         )
+
+
+def test_implicitly_created_session_can_be_loaded_before_first_reply(
+    tmp_path, monkeypatch
+):
+    from threading import Event
+
+    from fastapi.testclient import TestClient
+
+    import zzhclaw.web.server as server
+    from zzhclaw.coding.session import SessionManager
+
+    ready = Event()
+    original = server.Agent.run
+
+    def delayed_run(self, *args, **kwargs):
+        assert ready.wait(5)
+        return original(self, *args, **kwargs)
+
+    monkeypatch.setattr(server.Agent, "run", delayed_run)
+    monkeypatch.setattr(server, "LLMClient", TitleLLM)
+    monkeypatch.setattr(
+        server, "SessionManager", lambda: SessionManager(str(tmp_path / "sessions"))
+    )
+    with (
+        TestClient(server.create_app()) as client,
+        client.websocket_connect("/ws") as old,
+    ):
+        old.receive_json()
+        old.send_json({"type": "chat", "message": "刚开始的会话"})
+        session_id = old.receive_json()["session_id"]
+        assert old.receive_json()["type"] == "chat_started"
+        try:
+            with client.websocket_connect("/ws") as new:
+                new.receive_json()
+                new.send_json({"type": "load_session", "session_id": session_id})
+                restored = new.receive_json()
+                assert restored["type"] == "session_loaded"
+                assert restored["session_id"] == session_id
+        finally:
+            ready.set()
+        while old.receive_json()["type"] != "assistant_message":
+            pass

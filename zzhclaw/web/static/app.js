@@ -539,7 +539,9 @@ function renderSessionList() {
 }
 
 window.switchSession = function(sessionId) {
-    if (state.isProcessing) return;
+    if (!state.connected || state.isProcessing) return;
+    state.isProcessing = true;
+    updateSendButton();
     sendToServer({ type: 'load_session', session_id: sessionId });
     dom.messagesList.innerHTML = '';
     showWelcome();

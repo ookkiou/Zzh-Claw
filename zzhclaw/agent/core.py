@@ -156,19 +156,21 @@ class Agent:
                     except Exception:
                         # 标题是辅助能力，接口失败不能阻断正常对话。
                         pass
-                if session.auto_title_pending:
-                    for candidate in (title, first_input):
-                        text = "".join(
-                            ch for ch in candidate if ch.isprintable() or ch.isspace()
-                        )
-                        title = " ".join(text.split()).strip('"\'“”‘’`# ')
-                        if title:
-                            break
-                    session.name = title[:24] or "新会话"
-                    session.auto_title_pending = False
-                    self.session_manager.save_session(session)
-                    if on_title:
-                        on_title(session.name)
+                for candidate in (title, first_input):
+                    text = "".join(
+                        ch for ch in candidate if ch.isprintable() or ch.isspace()
+                    )
+                    title = " ".join(text.split()).strip('"\'“”‘’`# ')
+                    if title:
+                        break
+                with self.session_manager.title_lock:
+                    generated = session.auto_title_pending
+                    if generated:
+                        session.name = title[:24] or "新会话"
+                        session.auto_title_pending = False
+                        self.session_manager.save_session(session)
+                if generated and on_title:
+                    on_title(session.name)
             else:
                 session.auto_title_pending = False
                 self.session_manager.save_session(session)

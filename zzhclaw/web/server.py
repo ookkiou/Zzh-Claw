@@ -90,17 +90,18 @@ def create_app() -> FastAPI:
     @app.patch("/api/sessions/{session_id}")
     async def rename_session(session_id: str, body: SessionRename):
         # 加载 -> 改名 -> 保存
-        session = shared_sm.load_session(session_id)
-        if not session:
-            raise HTTPException(404, "会话不存在")
-        for manager in active_managers:
-            live = manager.current_session
-            if live is not None and live.id == session_id:
-                live.auto_title_pending = False
-                live.name = body.name
-        session.auto_title_pending = False
-        session.name = body.name
-        shared_sm.save_session(session)
+        with shared_sm.title_lock:
+            session = shared_sm.load_session(session_id)
+            if not session:
+                raise HTTPException(404, "会话不存在")
+            for manager in active_managers:
+                live = manager.current_session
+                if live is not None and live.id == session_id:
+                    live.auto_title_pending = False
+                    live.name = body.name
+            session.auto_title_pending = False
+            session.name = body.name
+            shared_sm.save_session(session)
         return {"ok": True}
 
     @app.get("/api/sessions/{session_id}/messages")
@@ -305,6 +306,7 @@ def create_app() -> FastAPI:
                     # 确保有会话
                     if not sm.current_session:
                         agent.new_session()
+                        agent.save()
                         await ws.send_json({
                             "type": "session_created",
                             "session_id": sm.current_session.id,
