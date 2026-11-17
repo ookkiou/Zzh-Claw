@@ -194,7 +194,7 @@ class ZzhClawApp(App):
         super().__init__(**kwargs)
         self.llm = LLMClient()
         self.agent = Agent(self.llm)
-        self.agent.new_session("TUI 会话")
+        self.agent.new_session()
         self.processing = False
         # 工具确认的跨线程同步：工作线程阻塞等待，主线程按键后唤醒
         self._confirm_event = threading.Event()
@@ -216,12 +216,15 @@ class ZzhClawApp(App):
     def on_mount(self) -> None:
         """应用启动"""
         self.title = "ZzhClaw"
-        self.sub_title = f"权限: {self.agent.permission_mode}"
+        self._update_mode_indicator()
         self.query_one("#user-input", Input).focus()
 
     def _update_mode_indicator(self) -> None:
         """更新 Header 副标题的权限模式指示"""
-        self.sub_title = f"权限: {self.agent.permission_mode}"
+        session = self.agent.session_manager.current_session
+        self.sub_title = (
+            f"{escape(session.name) if session else '新会话'} | 权限: {self.agent.permission_mode}"
+        )
 
     async def on_input_submitted(self, event: Input.Submitted) -> None:
         """用户提交输入"""
@@ -275,7 +278,10 @@ class ZzhClawApp(App):
                 else:
                     text = "[bold]会话列表:[/bold]\n"
                     for s in sessions:
-                        text += f"  [cyan]{s['id']}[/cyan] - {s['name']} ({s['messages']}条消息)\n"
+                        text += (
+                            f"  [cyan]{s['id']}[/cyan] - {s['name']} "
+                            f"({s['user_messages']}条用户消息)\n"
+                        )
                     await log.mount(Static(text))
                 log.scroll_end()
                 return
@@ -286,6 +292,7 @@ class ZzhClawApp(App):
                     await log.mount(Static("[red]请指定会话 ID: /load <id>[/red]"))
                 else:
                     if self.agent.load_session(parts[1]):
+                        self._update_mode_indicator()
                         await log.mount(Static(f"[green]已加载会话: {parts[1]}[/green]"))
                         self.action_clear()
                     else:
@@ -296,6 +303,7 @@ class ZzhClawApp(App):
             elif cmd == "new":
                 name = " ".join(user_input.split()[1:]) or None
                 self.agent.new_session(name)
+                self._update_mode_indicator()
                 self.action_clear()
                 await log.mount(Static("[green]已创建新会话[/green]"))
                 log.scroll_end()
@@ -463,6 +471,7 @@ class ZzhClawApp(App):
                 on_tool_result=on_tool_result,
                 confirm_tool=confirm_tool,
                 on_token=on_token,
+                on_title=lambda title: self.call_from_thread(self._update_mode_indicator),
             )
             self.post_message(AgentDoneMsg(response or ""))
         except Exception as e:

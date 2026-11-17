@@ -150,6 +150,13 @@ function handleServerMessage(data) {
             loadSessions();
             break;
 
+        case 'session_title':
+            if (state.currentSessionId === data.session_id) {
+                dom.chatTitle.textContent = data.name;
+            }
+            loadSessions();
+            break;
+
         case 'session_loaded':
             state.currentSessionId = data.session_id;
             dom.chatTitle.textContent = data.name;
@@ -484,7 +491,7 @@ function renderSessionList() {
         item.innerHTML = `
             <div class="session-item-content" onclick="switchSession('${s.id}')">
                 <div class="session-item-name">${escapeHtml(s.name)}</div>
-                <div class="session-item-meta">${s.messages} 条消息 · ${formatDate(s.created_at)}</div>
+                <div class="session-item-meta">${s.user_messages} 条用户消息 · ${formatDate(s.created_at)}</div>
             </div>
             <div class="session-item-actions">
                 <button class="btn-icon" onclick="event.stopPropagation();renameSession('${s.id}','${escapeHtml(s.name)}')" title="重命名">
@@ -539,6 +546,8 @@ window.renameSession = async function(sessionId, currentName) {
         loadSessions();
         if (state.currentSessionId === sessionId) {
             dom.chatTitle.textContent = newName;
+            // 同步 WebSocket 中的会话名称及自动标题标记。
+            sendToServer({ type: 'load_session', session_id: sessionId });
         }
         showToast('已重命名');
     } catch (e) {

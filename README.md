@@ -69,6 +69,7 @@ zzhclaw/
 - ✅ 基础聊天
 - ✅ 工具调用 (read_file, write_file, run_bash, web_search, fetch_webpage)
 - ✅ 会话管理 (保存/加载历史)
+- ✅ 首轮输入自动归纳会话标题，支持手动命名
 - ✅ 会话分支
 - ✅ TUI 界面 (Textual)
 - ✅ 工具执行前确认 (CLI 模式)
@@ -98,6 +99,12 @@ pip install -e ".[dev]"
 ```
 
 ## 运行
+
+未手动命名的新会话会根据第一轮输入生成最多 24 字符的标题，CLI、TUI 和 Web 共用。
+标题随会话保存；手动指定的名称和旧会话名称保持不变，后续对话不会重复改名。
+标题生成失败时使用首轮输入的简短预览，不影响正常回复。
+自动归纳会额外调用一次当前模型，usage 轨迹中记为 `purpose=title`；
+内置 `eval run` 的进程内和 worker 执行均关闭自动标题。
 
 ```bash
 zzhclaw                     # TUI 终端界面（默认）

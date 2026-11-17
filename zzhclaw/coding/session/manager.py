@@ -75,6 +75,7 @@ class Session:
     created_at: str
     branches: Dict[str, SessionBranch]
     current_branch_id: str
+    auto_title_pending: bool = False
 
     @property
     def current_branch(self) -> SessionBranch:
@@ -86,7 +87,8 @@ class Session:
             "name": self.name,
             "created_at": self.created_at,
             "branches": {k: v.to_dict() for k, v in self.branches.items()},
-            "current_branch_id": self.current_branch_id
+            "current_branch_id": self.current_branch_id,
+            "auto_title_pending": self.auto_title_pending,
         }
 
     @classmethod
@@ -96,7 +98,8 @@ class Session:
             name=data["name"],
             created_at=data["created_at"],
             branches={k: SessionBranch.from_dict(v) for k, v in data["branches"].items()},
-            current_branch_id=data["current_branch_id"]
+            current_branch_id=data["current_branch_id"],
+            auto_title_pending=data.get("auto_title_pending", False),
         )
 
 
@@ -127,7 +130,8 @@ class SessionManager:
             name=session_name,
             created_at=datetime.now().isoformat(),
             branches={branch_id: branch},
-            current_branch_id=branch_id
+            current_branch_id=branch_id,
+            auto_title_pending=not bool(name),
         )
 
         self.current_session = session
@@ -187,7 +191,11 @@ class SessionManager:
                             "name": data["name"],
                             "created_at": data["created_at"],
                             "branches": len(data["branches"]),
-                            "messages": sum(len(b["messages"]) for b in data["branches"].values())
+                            "messages": sum(len(b["messages"]) for b in data["branches"].values()),
+                            "user_messages": sum(
+                                m["role"] == "user"
+                                for m in data["branches"][data["current_branch_id"]]["messages"]
+                            ),
                         })
                 except Exception as e:
                     # 会话文件损坏不应静默吞掉，至少给 stderr 留一条痕迹

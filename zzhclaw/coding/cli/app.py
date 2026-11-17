@@ -78,7 +78,7 @@ def show_sessions(agent: Agent):
     table.add_column("ID", style="cyan")
     table.add_column("名称", style="green")
     table.add_column("分支", style="yellow")
-    table.add_column("消息", style="magenta")
+    table.add_column("用户消息", style="magenta")
     table.add_column("创建时间", style="dim")
 
     for s in sessions:
@@ -86,7 +86,7 @@ def show_sessions(agent: Agent):
             s["id"],
             s["name"],
             str(s["branches"]),
-            str(s["messages"]),
+            str(s["user_messages"]),
             s["created_at"][:16]
         )
 
@@ -139,6 +139,10 @@ def run_cli():
         if ui_state["thinking"]:
             print("\r\033[K", end="", flush=True)
             ui_state["thinking"] = False
+
+    def on_title(title: str):
+        clear_thinking()
+        console.print(f"[dim]会话：{rich_escape(title)}[/dim]")
 
     def on_tool_call(name: str, args: dict):
         clear_thinking()
@@ -334,6 +338,7 @@ def run_cli():
                 on_tool_result=on_tool_result,
                 confirm_tool=confirm_tool,
                 on_token=on_token,
+                on_title=on_title,
             )
 
             clear_thinking()

@@ -84,6 +84,7 @@ def create_app() -> FastAPI:
         if not session:
             raise HTTPException(404, "会话不存在")
         session.name = body.name
+        session.auto_title_pending = False
         shared_sm.save_session()
         return {"ok": True}
 
@@ -276,7 +277,7 @@ def create_app() -> FastAPI:
 
                     # 确保有会话
                     if not sm.current_session:
-                        agent.new_session("Web 会话")
+                        agent.new_session()
                         await ws.send_json({
                             "type": "session_created",
                             "session_id": sm.current_session.id,
@@ -293,6 +294,11 @@ def create_app() -> FastAPI:
                                 on_tool_result=on_tool_result,
                                 confirm_tool=confirm_tool,
                                 on_token=on_token,
+                                on_title=lambda title: enqueue({
+                                    "type": "session_title",
+                                    "session_id": sm.current_session.id,
+                                    "name": title,
+                                }),
                             )
                             await ws.send_json({
                                 "type": "assistant_message",

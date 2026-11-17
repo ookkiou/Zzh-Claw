@@ -130,6 +130,7 @@ def test_list_sessions_counts_branches_and_messages(sm):
             "created_at": session.created_at,
             "branches": 2,
             "messages": 4,  # 分支复制了前 2 条
+            "user_messages": 1,
         }
     ]
 
@@ -268,3 +269,24 @@ def test_each_message_is_persisted_immediately(sm):
     reloaded = SessionManager(storage_dir=sm.storage_dir).load_session(session.id)
 
     assert [m.content for m in reloaded.current_branch.messages] == ["1", "2"]
+
+
+def test_list_counts_user_messages_separately_from_internal_records(sm):
+    sm.create_session("简单问候")
+    for role in ("system", "user", "assistant", "tool", "assistant"):
+        sm.add_message(role, "内容")
+    listed = sm.list_sessions()[0]
+    assert listed["messages"] == 5
+    assert listed["user_messages"] == 1
+
+
+def test_user_message_count_tracks_current_branch_without_counting_copied_history(sm):
+    sm.create_session()
+    sm.add_message("user", "第一条")
+    sm.add_message("assistant", "回复")
+    sm.fork_branch(1, "另一个方案")
+    sm.add_message("user", "第二条")
+    assert sm.list_sessions()[0]["user_messages"] == 2
+    sm.switch_branch("main")
+    sm.save_session()
+    assert sm.list_sessions()[0]["user_messages"] == 1

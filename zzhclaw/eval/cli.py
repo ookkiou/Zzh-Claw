@@ -165,6 +165,7 @@ def _run(args, benchmark):
             llm=LLMClient(model=model),
             session_manager=session_manager,
             system_prompt=prompt,
+            auto_title=False,
         )
 
     if args.task_timeout or args.agent == "aider":

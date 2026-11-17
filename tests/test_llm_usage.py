@@ -140,7 +140,10 @@ def test_agent_includes_summary_requests_and_resets_per_run(
     for index in range(35):
         session_manager.add_message("user", f"消息{index}")
     agent = Agent(
-        llm=create_llm(handler), session_manager=session_manager, system_prompt=None
+        llm=create_llm(handler),
+        session_manager=session_manager,
+        system_prompt=None,
+        auto_title=False,
     )
     recorder = TrajectoryRecorder()
     assert agent.run("任务", on_event=recorder) == "完成"
@@ -270,7 +273,7 @@ def test_runner_saves_usage_and_report_keeps_unknown_or_mixed_currency(
     outcome = BatchRunner(
         benchmark,
         root,
-        lambda manager: Agent(llm=llm, session_manager=manager),
+        lambda manager: Agent(llm=llm, session_manager=manager, auto_title=False),
         model="test-model",
         task_ids=[task.id],
     ).run()
@@ -329,7 +332,9 @@ def test_summary_failure_is_observed_when_agent_continues(create_llm, session_ma
     for index in range(35):
         session_manager.add_message("user", f"历史{index}")
     recorder = TrajectoryRecorder()
-    agent = Agent(llm=create_llm(handler), session_manager=session_manager)
+    agent = Agent(
+        llm=create_llm(handler), session_manager=session_manager, auto_title=False
+    )
     assert agent.run("继续", on_event=recorder) == "完成"
     assert recorder.usage.request_count == 2
     assert recorder.usage.requests_with_usage == 1
@@ -422,3 +427,33 @@ def test_worker_subprocess_inherits_prices_and_returns_usage(tmp_path, monkeypat
     events = (directory / "trace.jsonl").read_text()
     assert "local-test-key" not in events
     assert "worker_timestamp" in events
+
+
+def test_session_title_request_is_observed_and_uses_only_first_input(
+    create_llm, session_manager, monkeypatch
+):
+    monkeypatch.setenv("OPENAI_INPUT_PRICE_PER_MILLION", "1")
+    monkeypatch.setenv("OPENAI_OUTPUT_PRICE_PER_MILLION", "2")
+    bodies = []
+
+    def handler(request):
+        body = json.loads(request.content)
+        bodies.append(body)
+        return response(
+            stream=body["stream"],
+            content="完成" if body["stream"] else '"登录接口修复"',
+        )
+
+    agent = Agent(llm=create_llm(handler), session_manager=session_manager)
+    recorder = TrajectoryRecorder()
+    assert agent.run("修复登录异常", on_event=recorder) == "完成"
+    assert session_manager.current_session.name == "登录接口修复"
+    assert bodies[0]["messages"][-1] == {"role": "user", "content": "修复登录异常"}
+    assert "tools" not in bodies[0]
+    ends = [event for event in recorder.events if event.event_type == "llm_request_end"]
+    assert [event.metadata["purpose"] for event in ends] == ["title", "chat"]
+    assert recorder.usage.request_count == recorder.usage.requests_with_usage == 2
+    assert recorder.usage.input_tokens == 200
+    assert recorder.usage.estimated_cost == pytest.approx(0.00028)
+    agent.run("添加测试")
+    assert [body["stream"] for body in bodies] == [False, True, True]

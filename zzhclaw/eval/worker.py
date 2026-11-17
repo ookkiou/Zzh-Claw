@@ -30,6 +30,7 @@ def main():
         system_prompt=request["system_prompt"],
         session_manager=SessionManager(storage_dir=request["sessions"]),
         permission_mode="auto",
+        auto_title=False,
     )
     recorder = TrajectoryRecorder()
     with Path(request["events"]).open("w", encoding="utf-8") as stream:
