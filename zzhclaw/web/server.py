@@ -42,6 +42,14 @@ class ChatMessage(BaseModel):
     message: str
 
 
+def _session_messages(session):
+    return [
+        {"role": m.role, "content": m.content, "timestamp": m.timestamp,
+         "tool_calls": m.tool_calls, "tool_call_id": m.tool_call_id}
+        for m in session.current_branch.messages if m.role != "system"
+    ]
+
+
 # ===== 应用工厂 =====
 def create_app() -> FastAPI:
     app = FastAPI(title="ZzhClaw Web UI", version="1.0.0")
@@ -59,6 +67,8 @@ def create_app() -> FastAPI:
     # 注意：REST API 使用一个共享的 SessionManager（仅用于列表/删除等无状态操作）
     # 有状态的"当前会话"由每个 WebSocket 连接自己维护
     shared_sm = SessionManager()
+    active_managers: set[SessionManager] = set()
+    running_sessions: set[str] = set()
 
     @app.get("/api/sessions")
     async def list_sessions():
@@ -83,9 +93,14 @@ def create_app() -> FastAPI:
         session = shared_sm.load_session(session_id)
         if not session:
             raise HTTPException(404, "会话不存在")
-        session.name = body.name
+        for manager in active_managers:
+            live = manager.current_session
+            if live is not None and live.id == session_id:
+                live.auto_title_pending = False
+                live.name = body.name
         session.auto_title_pending = False
-        shared_sm.save_session()
+        session.name = body.name
+        shared_sm.save_session(session)
         return {"ok": True}
 
     @app.get("/api/sessions/{session_id}/messages")
@@ -117,6 +132,7 @@ def create_app() -> FastAPI:
 
         # 确认机制：threading.Event + 结果存储
         confirm_event = threading.Event()
+        disconnected = threading.Event()
         confirm_result_holder: Dict[str, bool] = {"approved": False}
 
         # 事件队列：工作线程 -> asyncio 主线程
@@ -143,6 +159,8 @@ def create_app() -> FastAPI:
         def confirm_tool(name: str, args: Dict) -> bool:
             """阻塞工作线程，等待客户端通过 WebSocket 发送确认"""
             confirm_event.clear()
+            if disconnected.is_set():
+                return False
             confirm_result_holder["approved"] = False
             enqueue({"type": "confirm_request", "name": name, "args": args})
             confirm_event.wait()  # 阻塞直到客户端响应
@@ -164,10 +182,19 @@ def create_app() -> FastAPI:
         # 告知前端当前权限模式（初始化顶部栏切换器显示）
         await ws.send_json({"type": "permission_mode", "mode": agent.permission_mode})
 
+        active_managers.add(sm)
+        running = None
         try:
             while True:
                 data = await ws.receive_json()
                 msg_type = data.get("type")
+                if running and not running.done() and msg_type in {
+                    "chat", "load_session", "new_session",
+                }:
+                    await ws.send_json({
+                        "type": "system_message", "content": "请等待当前回复完成。",
+                    })
+                    continue
 
                 if msg_type == "chat":
                     user_input = data.get("message", "").strip()
@@ -283,10 +310,26 @@ def create_app() -> FastAPI:
                             "session_id": sm.current_session.id,
                             "name": sm.current_session.name,
                         })
+                    session_id = sm.current_session.id
+                    if session_id in running_sessions:
+                        await ws.send_json({
+                            "type": "error", "message": "此会话正在另一个标签页回复。",
+                        })
+                        continue
+                    # 另一个标签页可能已经生成标题或添加消息。
+                    previous = sm.current_session
+                    agent.load_session(session_id)
+                    session = sm.current_session
+                    running_sessions.add(session_id)
+                    start = {"type": "chat_started", "message": user_input,
+                             "session_id": session_id, "name": session.name}
+                    if session != previous:
+                        start["messages"] = _session_messages(session)
 
                     # 在线程池里跑 Agent.run（同步阻塞）
-                    async def run_agent():
+                    async def run_agent(user_input: str, session_id: str, start: dict):
                         try:
+                            await ws.send_json(start)
                             response = await asyncio.to_thread(
                                 agent.run,
                                 user_input,
@@ -296,19 +339,25 @@ def create_app() -> FastAPI:
                                 on_token=on_token,
                                 on_title=lambda title: enqueue({
                                     "type": "session_title",
-                                    "session_id": sm.current_session.id,
+                                    "session_id": session_id,
                                     "name": title,
                                 }),
                             )
-                            await ws.send_json({
-                                "type": "assistant_message",
-                                "content": response,
-                                "session_id": sm.current_session.id if sm.current_session else None,
-                            })
+                            if not disconnected.is_set():
+                                await ws.send_json({
+                                    "type": "assistant_message",
+                                    "content": response,
+                                    "session_id": session_id,
+                                })
                         except Exception as e:
-                            await ws.send_json({"type": "error", "message": str(e)})
+                            if not disconnected.is_set():
+                                await ws.send_json({"type": "error", "message": str(e)})
+                        finally:
+                            running_sessions.discard(session_id)
+                            if disconnected.is_set():
+                                active_managers.discard(sm)
 
-                    asyncio.create_task(run_agent())
+                    running = asyncio.create_task(run_agent(user_input, session_id, start))
 
                 elif msg_type == "confirm":
                     # 客户端响应工具确认
@@ -319,22 +368,11 @@ def create_app() -> FastAPI:
                     session_id = data.get("session_id")
                     if agent.load_session(session_id):
                         sess = sm.current_session
-                        msgs = []
-                        for m in sess.current_branch.messages:
-                            if m.role == "system":
-                                continue  # 不展示 system prompt
-                            msgs.append({
-                                "role": m.role,
-                                "content": m.content,
-                                "timestamp": m.timestamp,
-                                "tool_calls": m.tool_calls,
-                                "tool_call_id": m.tool_call_id,
-                            })
                         await ws.send_json({
                             "type": "session_loaded",
                             "session_id": sess.id,
                             "name": sess.name,
-                            "messages": msgs,
+                            "messages": _session_messages(sess),
                         })
                     else:
                         await ws.send_json({"type": "error", "message": f"无法加载会话 {session_id}"})
@@ -342,6 +380,7 @@ def create_app() -> FastAPI:
                 elif msg_type == "new_session":
                     name = data.get("name") or None
                     agent.new_session(name)
+                    agent.save()
                     sess = sm.current_session
                     await ws.send_json({
                         "type": "session_created",
@@ -370,12 +409,11 @@ def create_app() -> FastAPI:
             except Exception:
                 pass
         finally:
-            # 清理：保存会话、停止 sender
-            try:
-                if sm.current_session:
-                    sm.save_session()
-            except Exception:
-                pass
+            # 消息和标题已即时保存，断开时不要用旧标签页的副本覆盖它们。
+            disconnected.set()
+            if running is None or running.done():
+                active_managers.discard(sm)
+            confirm_event.set()
             event_queue.put_nowait(None)  # 毒丸
             sender_task.cancel()
 

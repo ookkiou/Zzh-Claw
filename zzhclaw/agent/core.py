@@ -143,8 +143,7 @@ class Agent:
 
         session = self.session_manager.current_session
         if session.auto_title_pending:
-            # 在首次输入时消费标记；后续消息、分支或重新加载不会重命名。
-            session.auto_title_pending = False
+            # 标题生成期间手动命名可清除标记；完成时只填充尚未命名的会话。
             if self.auto_title:
                 first_input = next(
                     message.content for message in session.current_branch.messages
@@ -157,11 +156,22 @@ class Agent:
                     except Exception:
                         # 标题是辅助能力，接口失败不能阻断正常对话。
                         pass
-                title = title.strip().strip('"\'“”‘’`# ')
-                session.name = " ".join((title or first_input).split())[:24] or "新会话"
-            self.session_manager.save_session()
-            if self.auto_title and on_title:
-                on_title(session.name)
+                if session.auto_title_pending:
+                    for candidate in (title, first_input):
+                        text = "".join(
+                            ch for ch in candidate if ch.isprintable() or ch.isspace()
+                        )
+                        title = " ".join(text.split()).strip('"\'“”‘’`# ')
+                        if title:
+                            break
+                    session.name = title[:24] or "新会话"
+                    session.auto_title_pending = False
+                    self.session_manager.save_session(session)
+                    if on_title:
+                        on_title(session.name)
+            else:
+                session.auto_title_pending = False
+                self.session_manager.save_session(session)
 
         # 主动触发历史摘要（上下文压缩）：把 keep_recent 之外的旧消息压缩成一段摘要。
         # 失败不阻塞主流程：get_messages 里的滑动窗口兑底仍能保证 API 调用不超预算。

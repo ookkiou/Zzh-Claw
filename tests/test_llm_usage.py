@@ -457,3 +457,32 @@ def test_session_title_request_is_observed_and_uses_only_first_input(
     assert recorder.usage.estimated_cost == pytest.approx(0.00028)
     agent.run("添加测试")
     assert [body["stream"] for body in bodies] == [False, True, True]
+
+
+def test_stalled_title_uses_short_timeout_without_retrying(create_llm, session_manager):
+    attempts = []
+
+    def handler(request):
+        body = json.loads(request.content)
+        attempts.append((body["stream"], request.extensions["timeout"]["read"]))
+        if not body["stream"]:
+            raise httpx.ReadTimeout("title endpoint stalled")
+        return response(stream=True)
+
+    llm = create_llm(handler)
+    llm.client = llm.client.with_options(max_retries=3, timeout=60.0)
+    agent = Agent(llm=llm, session_manager=session_manager)
+    assert agent.run("保留首条输入") == "完成"
+    assert session_manager.current_session.name == "保留首条输入"
+    assert attempts == [(False, 5.0), (True, 60.0)]
+
+
+def test_nontext_title_response_uses_input_preview(create_llm, session_manager):
+    def handler(request):
+        if json.loads(request.content)["stream"]:
+            return response(stream=True)
+        return response(stream=False, content=[{"type": "text", "text": "非标准结构"}])
+
+    agent = Agent(llm=create_llm(handler), session_manager=session_manager)
+    assert agent.run("标题退回到首轮输入") == "完成"
+    assert session_manager.current_session.name == "标题退回到首轮输入"

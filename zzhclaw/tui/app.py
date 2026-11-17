@@ -223,7 +223,7 @@ class ZzhClawApp(App):
         """更新 Header 副标题的权限模式指示"""
         session = self.agent.session_manager.current_session
         self.sub_title = (
-            f"{escape(session.name) if session else '新会话'} | 权限: {self.agent.permission_mode}"
+            f"{session.name if session else '新会话'} | 权限: {self.agent.permission_mode}"
         )
 
     async def on_input_submitted(self, event: Input.Submitted) -> None:
@@ -279,7 +279,7 @@ class ZzhClawApp(App):
                     text = "[bold]会话列表:[/bold]\n"
                     for s in sessions:
                         text += (
-                            f"  [cyan]{s['id']}[/cyan] - {s['name']} "
+                            f"  [cyan]{s['id']}[/cyan] - {escape(s['name'])} "
                             f"({s['user_messages']}条用户消息)\n"
                         )
                     await log.mount(Static(text))

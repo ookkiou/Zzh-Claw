@@ -84,7 +84,7 @@ def show_sessions(agent: Agent):
     for s in sessions:
         table.add_row(
             s["id"],
-            s["name"],
+            rich_escape(s["name"]),
             str(s["branches"]),
             str(s["user_messages"]),
             s["created_at"][:16]

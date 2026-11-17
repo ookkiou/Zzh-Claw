@@ -88,6 +88,11 @@ function connectWebSocket() {
 
     state.ws.onopen = () => {
         state.connected = true;
+        if (state.currentSessionId) {
+            state.isProcessing = true;
+            sendToServer({ type: 'load_session', session_id: state.currentSessionId });
+        }
+        updateSendButton();
         showToast('已连接');
     };
 
@@ -98,6 +103,10 @@ function connectWebSocket() {
 
     state.ws.onclose = () => {
         state.connected = false;
+        state.isProcessing = false;
+        hideTypingIndicator();
+        cleanupStreaming();
+        updateSendButton();
         showToast('连接断开，3 秒后重连...');
         setTimeout(connectWebSocket, 3000);
     };
@@ -116,6 +125,18 @@ function sendToServer(data) {
 // ===== 处理服务器消息 =====
 function handleServerMessage(data) {
     switch (data.type) {
+        case 'chat_started':
+            state.currentSessionId = data.session_id;
+            dom.chatTitle.textContent = data.name;
+            if (data.messages) renderLoadedMessages(data.messages);
+            appendMessage('user', data.message);
+            if (dom.userInput.value.trim() === data.message) {
+                dom.userInput.value = '';
+                autoResizeInput();
+            }
+            showTypingIndicator();
+            break;
+
         case 'token':
             handleStreamToken(data.content);
             break;
@@ -158,6 +179,8 @@ function handleServerMessage(data) {
             break;
 
         case 'session_loaded':
+            state.isProcessing = false;
+            updateSendButton();
             state.currentSessionId = data.session_id;
             dom.chatTitle.textContent = data.name;
             renderLoadedMessages(data.messages);
@@ -494,7 +517,7 @@ function renderSessionList() {
                 <div class="session-item-meta">${s.user_messages} 条用户消息 · ${formatDate(s.created_at)}</div>
             </div>
             <div class="session-item-actions">
-                <button class="btn-icon" onclick="event.stopPropagation();renameSession('${s.id}','${escapeHtml(s.name)}')" title="重命名">
+                <button class="btn-icon" type="button" title="重命名">
                     <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                         <path d="M17 3a2.828 2.828 0 114 4L7.5 20.5 2 22l1.5-5.5L17 3z"/>
                     </svg>
@@ -507,11 +530,16 @@ function renderSessionList() {
                 </button>
             </div>
         `;
+        item.querySelector('[title="重命名"]').addEventListener('click', (event) => {
+            event.stopPropagation();
+            renameSession(s.id, s.name);
+        });
         dom.sessionList.appendChild(item);
     });
 }
 
 window.switchSession = function(sessionId) {
+    if (state.isProcessing) return;
     sendToServer({ type: 'load_session', session_id: sessionId });
     dom.messagesList.innerHTML = '';
     showWelcome();
@@ -538,16 +566,15 @@ window.renameSession = async function(sessionId, currentName) {
     const newName = prompt('输入新名称:', currentName);
     if (!newName || newName === currentName) return;
     try {
-        await fetch(`/api/sessions/${sessionId}`, {
+        const response = await fetch(`/api/sessions/${sessionId}`, {
             method: 'PATCH',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ name: newName }),
         });
+        if (!response.ok) throw new Error('重命名失败');
         loadSessions();
         if (state.currentSessionId === sessionId) {
             dom.chatTitle.textContent = newName;
-            // 同步 WebSocket 中的会话名称及自动标题标记。
-            sendToServer({ type: 'load_session', session_id: sessionId });
         }
         showToast('已重命名');
     } catch (e) {
@@ -556,6 +583,7 @@ window.renameSession = async function(sessionId, currentName) {
 };
 
 function newChat() {
+    if (state.isProcessing) return;
     state.currentSessionId = null;
     dom.chatTitle.textContent = '新对话';
     dom.messagesList.innerHTML = '';
@@ -566,18 +594,18 @@ function newChat() {
 // ===== 发送消息 =====
 function sendMessage() {
     const text = dom.userInput.value.trim();
-    if (!text || state.isProcessing) return;
-
-    appendMessage('user', text);
-    dom.userInput.value = '';
-    autoResizeInput();
+    if (!text || !state.connected || state.isProcessing) return;
 
     // 重置流式状态
     cleanupStreaming();
 
-    state.isProcessing = true;
+    state.isProcessing = !text.startsWith('/');
+    if (!state.isProcessing) {
+        appendMessage('user', text);
+        dom.userInput.value = '';
+        autoResizeInput();
+    }
     updateSendButton();
-    showTypingIndicator();
 
     sendToServer({ type: 'chat', message: text });
 }
@@ -609,7 +637,7 @@ function hideTypingIndicator() {
 }
 
 function updateSendButton() {
-    dom.btnSend.disabled = state.isProcessing || !dom.userInput.value.trim();
+    dom.btnSend.disabled = !state.connected || state.isProcessing || !dom.userInput.value.trim();
 }
 
 // ===== 输入处理 =====

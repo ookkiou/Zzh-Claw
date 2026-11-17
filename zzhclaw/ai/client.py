@@ -99,7 +99,12 @@ class LLMClient:
                 kwargs["stream_options"] = {"include_usage": True}
             return self._chat_chunks(kwargs, purpose, on_request)
         with self._record_request(purpose, on_request) as request:
-            response = self.client.chat.completions.create(**kwargs)
+            client = (
+                self.client.with_options(timeout=5.0, max_retries=0)
+                if purpose == "title"
+                else self.client
+            )
+            response = client.chat.completions.create(**kwargs)
             request["usage"] = response.usage
             request["response_model"] = response.model
             request["status"] = "succeeded"
@@ -191,7 +196,8 @@ class LLMClient:
             purpose="title",
             on_request=on_request,
         )
-        return response.choices[0].message.content or "" if response.choices else ""
+        content = response.choices[0].message.content if response.choices else None
+        return content if isinstance(content, str) else ""
 
     def summarize(
         self,
