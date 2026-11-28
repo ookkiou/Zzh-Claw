@@ -228,6 +228,15 @@ zzhclaw
 # 2) 在当前目录放一个 .env（参见仓库里的 .env.example）
 ```
 
+## 开发验证
+
+安装 `.[dev]` 后执行 `python -m pytest -q`，前端语法检查使用
+`node --check zzhclaw/web/static/app.js`。
+GitHub Actions 在推送 `main` / `codex/**` 分支、向 `main` 提交 PR 或手动触发时，
+使用 Ubuntu、Python 3.10 / 3.14 和 Node.js 24 运行这两项检查。
+CI 不配置模型密钥，禁用 `.env` 加载；模型测试使用本地替身，部分集成测试使用本机 HTTP 服务。
+未安装配套训练仓库、缺少真实流录制数据的用例会按现有规则跳过。
+
 ## CLI 命令
 
 | 命令 | 说明 |
