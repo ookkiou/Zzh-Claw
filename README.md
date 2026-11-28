@@ -162,7 +162,9 @@ zzhclaw eval analyze runs/prompt-test/candidate
 
 `run` 支持 `--model`、`--task ID`、`--tag TAG`、`--split train/dev/test`、
 `--max-iterations N`、`--system-prompt FILE`、`--keep-workspaces`、
-`--keep-failed-workspaces` 和 `--fail-fast`。`--task` 可重复选取多个任务；
+`--keep-failed-workspaces` 和 `--fail-fast`。原生 Agent 可用 `--read-file-ranges` 让
+`read_file` 接受从 1 开始的 `start_line`、`end_line`（含两端）；省略范围仍读取全文。
+此选项默认关闭，运行配置会记录其是否启用，便于配对比较。`--task` 可重复选取多个任务；
 多个 `--tag` 表示同时包含全部标签。默认串行执行，单个任务失败后继续。
 
 运行目录包含 `manifest.json`、`summary.json`、`report.md`，以及

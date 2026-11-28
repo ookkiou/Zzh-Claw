@@ -192,3 +192,22 @@ def test_edit_conflicting_writer_is_reported_not_applied(workspace, monkeypatch)
 
     assert "另一个任务正在编辑该文件" in result
     assert read_file("a.txt") == "hello"
+
+
+@pytest.mark.parametrize(
+    'bounds,expected',
+    [({'start_line': 2, 'end_line': 2}, '行 2–2：\n2: 二\n'),
+     ({'end_line': 1}, '行 1–1：\n1: 一\n'),
+     ({'start_line': 2, 'end_line': 10}, '行 2–3：\n2: 二\n3: 三')],
+)
+def test_read_file_range_keeps_original_line_numbers(workspace, bounds, expected):
+    workspace.write('note.txt', '一\n二\n三')
+    assert read_file('note.txt', **bounds) == expected
+
+
+@pytest.mark.parametrize('bounds', [{'start_line': True}, {'end_line': 0},
+                                    {'start_line': '2'}, {'start_line': 3, 'end_line': 2},
+                                    {'start_line': 8}])
+def test_read_file_range_rejects_invalid_bounds(workspace, bounds):
+    workspace.write('note.txt', '一\n二\n三')
+    assert read_file('note.txt', **bounds).error_code == 'invalid_arguments'

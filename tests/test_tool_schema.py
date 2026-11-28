@@ -139,3 +139,16 @@ def test_skill_tool_is_optional_name(workspace):
 
 def test_web_search_results_reach_the_model_through_a_stub(no_network):
     assert execute_tool("web_search", {"query": "anything"}) == "STUB 搜索"
+
+
+def test_read_file_range_opt_in_updates_schema_and_dispatch(workspace):
+    workspace.write('data.txt', 'a\nb\nc\n')
+    for enabled in (True, False):
+        tools = registry.get_tools_with_cwd(read_file_ranges=enabled)
+        read = next(t['function'] for t in tools if t['function']['name'] == 'read_file')
+        assert ('end_line' in read['parameters']['properties']) == enabled
+        assert ('start_line' in read['parameters']['properties']) == enabled
+        assert read['parameters']['required'] == ['path']
+        result = execute_tool('read_file', {'path': 'data.txt', 'start_line': 2, 'end_line': 2},
+                              read_file_ranges=enabled)
+        assert result == ('行 2–2：\n2: b\n' if enabled else 'a\nb\nc\n')

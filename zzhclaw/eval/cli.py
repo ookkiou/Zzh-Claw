@@ -44,6 +44,10 @@ def parser():
         if name == "run":
             command.add_argument("--model")
             command.add_argument(
+                "--read-file-ranges", action="store_true",
+                help="向原生 Agent 启用 read_file 行范围",
+            )
+            command.add_argument(
                 "--agent", choices=("zzhclaw", "aider"), default="zzhclaw"
             )
             command.add_argument("--aider-executable", type=Path)
@@ -124,6 +128,8 @@ def _run(args, benchmark):
             if path.is_file():
                 skills.update(str(path.relative_to(skill_root)).encode())
                 skills.update(path.read_bytes())
+    if args.agent == "aider" and args.read_file_ranges:
+        raise ValueError("--read-file-ranges 仅适用于 ZzhClaw")
     if args.agent == "aider" and args.system_prompt:
         raise ValueError("Aider 使用自身系统提示词；不支持 --system-prompt")
     if args.agent == "aider" and not args.aider_executable:
@@ -143,6 +149,7 @@ def _run(args, benchmark):
         "api_max_retries": os.getenv("OPENAI_MAX_RETRIES", "3"),
     }
     if args.agent == "zzhclaw":
+        configuration["read_file_ranges"] = args.read_file_ranges
         pricing = RequestPricing.from_env()
         configuration["pricing"] = pricing.to_dict() if pricing else None
         configuration["stream_usage"] = os.getenv("OPENAI_STREAM_USAGE", "true").lower()
@@ -166,6 +173,7 @@ def _run(args, benchmark):
             session_manager=session_manager,
             system_prompt=prompt,
             auto_title=False,
+            read_file_ranges=args.read_file_ranges,
         )
 
     if args.task_timeout or args.agent == "aider":
@@ -178,6 +186,7 @@ def _run(args, benchmark):
                 prompt=prompt,
                 executable=args.aider_executable,
                 timeout=args.task_timeout,
+                read_file_ranges=args.read_file_ranges,
             )
 
     def progress(attempt, result, resumed):

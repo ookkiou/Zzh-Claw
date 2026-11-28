@@ -33,11 +33,13 @@ class Agent:
         system_prompt: Optional[str] = DEFAULT_SYSTEM_PROMPT,
         permission_mode: str = "confirm",
         auto_title: bool = True,
+        read_file_ranges: bool = False,
     ):
         self.llm = llm or LLMClient()
         self.session_manager = session_manager or SessionManager()
         self.system_prompt = system_prompt
         self.auto_title = auto_title
+        self.read_file_ranges = read_file_ranges
         # 权限模式：confirm(每个都问) / smart(只读自动,写确认) / auto(全自动)
         self.permission_mode = permission_mode if permission_mode in ("confirm", "smart", "auto") else "confirm"
 
@@ -189,6 +191,7 @@ class Agent:
         except Exception:
             pass
 
+        tool_options = {"read_file_ranges": True} if self.read_file_ranges else {}
         for iteration in range(1, max_iterations + 1):
             # 获取消息
             messages = self.session_manager.get_messages()
@@ -198,7 +201,7 @@ class Agent:
             tool_calls_acc: Dict[int, Dict[str, str]] = {}
             try:
                 for delta in self.llm.chat_stream(
-                    messages, tools=get_tools_with_cwd(), **request_options
+                    messages, tools=get_tools_with_cwd(**tool_options), **request_options
                 ):
                     # content 增量
                     delta_content = getattr(delta, "content", None)
@@ -325,7 +328,7 @@ class Agent:
                     tool_started = time.perf_counter()
                     tool_error = None
                     try:
-                        result = execute_tool(name, args)
+                        result = execute_tool(name, args, **tool_options)
                     except Exception as e:
                         result = f"工具执行异常: {type(e).__name__}: {e}"
                         tool_error = f"{type(e).__name__}: {e}"

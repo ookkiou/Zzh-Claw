@@ -31,6 +31,7 @@ def main():
         session_manager=SessionManager(storage_dir=request["sessions"]),
         permission_mode="auto",
         auto_title=False,
+        read_file_ranges=request.get("read_file_ranges", False),
     )
     recorder = TrajectoryRecorder()
     with Path(request["events"]).open("w", encoding="utf-8") as stream:

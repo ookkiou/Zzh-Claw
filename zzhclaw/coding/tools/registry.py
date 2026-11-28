@@ -199,7 +199,7 @@ def _check_write_sandbox(resolved_path: str) -> Optional[str]:
     return None
 
 
-def get_tools_with_cwd() -> List[Dict[str, Any]]:
+def get_tools_with_cwd(*, read_file_ranges: bool = False) -> List[Dict[str, Any]]:
     """返回工具列表，描述里动态注入当前工作目录（让模型知道相对路径基准）"""
     cwd = _WORKSPACE["cwd"]
     sandbox_note = "（写沙箱已启用，只能写工作目录内）" if _WORKSPACE["sandbox"] else "（写沙箱已关闭）"
@@ -209,6 +209,20 @@ def get_tools_with_cwd() -> List[Dict[str, Any]]:
         name = t["function"]["name"]
         if name == "read_file":
             t["function"]["description"] += f"\n当前工作目录: {cwd}（相对路径基于此解析）"
+            if read_file_ranges:
+                t["function"]["description"] += (
+                    "\n查找局部实现时，先用 grep_files 定位行号，再指定行范围读取附近内容。"
+                    "省略行范围参数仍返回全文。"
+                )
+                for key, description in (
+                    ("start_line", "起始行（从 1 开始，包含该行；默认 1）"),
+                    ("end_line", "结束行（从 1 开始，包含该行；默认到文件末尾）"),
+                ):
+                    t["function"]["parameters"]["properties"][key] = {
+                        "type": "integer",
+                        "minimum": 1,
+                        "description": description,
+                    }
         elif name == "write_file":
             t["function"]["description"] += f"\n当前工作目录: {cwd}（相对路径基于此解析）{sandbox_note}"
         elif name == "run_bash":
@@ -494,14 +508,33 @@ def _file_lock(path: str, timeout: float = 10.0):
             lock_fd.close()
 
 
-def read_file(path: str) -> str:
-    """读取文件（相对路径基于工作目录解析）"""
+def read_file(
+    path: str, *, start_line: int | None = None, end_line: int | None = None
+) -> str:
+    """读取全文，或按从 1 开始的闭合行范围读取并标注行号。"""
+    for key, line in (("start_line", start_line), ("end_line", end_line)):
+        if line is not None and (type(line) is not int or line < 1):
+            return ToolResult(f"错误: {key} 必须是正整数", error_code="invalid_arguments")
+    start = start_line or 1
+    if end_line is not None and end_line < start:
+        return ToolResult("错误: end_line 不能小于 start_line", error_code="invalid_arguments")
+
     resolved = _resolve_path(path)
     try:
         with open(resolved, "r", encoding="utf-8") as f:
-            return f.read()
-    except Exception as e:
+            if start_line is None and end_line is None:
+                return f.read()
+            lines = []
+            for number, line in enumerate(f, 1):
+                if number >= start:
+                    lines.append(f"{number}: {line}")
+                if number == end_line:
+                    break
+    except (OSError, ValueError) as e:
         return ToolResult(f"错误: {e}", error_code="tool_error")
+    if not lines:
+        return ToolResult(f"错误: 第 {start} 行不存在", error_code="invalid_arguments")
+    return f"行 {start}–{start + len(lines) - 1}：\n" + "".join(lines)
 
 
 def write_file(path: str, content: str) -> str:
@@ -915,9 +948,13 @@ def create_skill(name: str, scope: str = "project") -> tuple:
     )
 
 
-def _dispatch_tool(name: str, args: Dict[str, Any]) -> str:
+def _dispatch_tool(name: str, args: Dict[str, Any], *, read_file_ranges: bool) -> str:
     """执行工具"""
     if name == "read_file":
+        if read_file_ranges:
+            return read_file(
+                args["path"], start_line=args.get("start_line"), end_line=args.get("end_line")
+            )
         return read_file(args["path"])
     elif name == "write_file":
         return write_file(args["path"], args["content"])
@@ -954,8 +991,10 @@ def _dispatch_tool(name: str, args: Dict[str, Any]) -> str:
         return ToolResult(f"未知工具: {name}", error_code="unknown_tool")
 
 
-def execute_tool(name: str, args: Dict[str, Any]) -> str:
-    result = _dispatch_tool(name, args)
+def execute_tool(
+    name: str, args: Dict[str, Any], *, read_file_ranges: bool = False
+) -> str:
+    result = _dispatch_tool(name, args, read_file_ranges=read_file_ranges)
     if isinstance(result, ToolResult):
         return result
     return ToolResult(result)

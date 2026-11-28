@@ -39,7 +39,10 @@ def supervised(command, *, cwd, env, output, timeout):
 class SubprocessAdapter:
     """ZzhClaw worker 或 Aider CLI；二者接受同一任务并由外部验收。"""
 
-    def __init__(self, name, *, model, prompt, executable=None, timeout=None):
+    def __init__(
+        self, name, *, model, prompt, executable=None, timeout=None,
+        read_file_ranges=False,
+    ):
         if name not in {"zzhclaw", "aider"}:
             raise ValueError(f"不支持的 Agent: {name}")
         self.name = name
@@ -47,6 +50,7 @@ class SubprocessAdapter:
         self.prompt = prompt
         self.executable = str(Path(executable).resolve()) if executable else None
         self.timeout = timeout
+        self.read_file_ranges = read_file_ranges
 
     def run_task(self, task, workspace, output, recorder):
         timeout = self.timeout or task.task_timeout_seconds or 180
@@ -83,6 +87,7 @@ class SubprocessAdapter:
                     "system_prompt": self.prompt,
                     "workspace": str(workspace),
                     "max_iterations": task.max_iterations,
+                    "read_file_ranges": self.read_file_ranges,
                     "events": str(events),
                     "answer": str(answer),
                     "sessions": str(output / "sessions"),
