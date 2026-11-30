@@ -3,13 +3,12 @@
 from __future__ import annotations
 
 import time
-from contextlib import contextmanager
 from pathlib import Path
-from typing import Callable, Iterator, Optional
+from typing import Callable, Optional
 
 from zzhclaw.agent import Agent
 from zzhclaw.coding.session import SessionManager
-from zzhclaw.coding.tools import get_cwd, get_sandbox, set_cwd, set_sandbox
+from zzhclaw.coding.tools import WorkspaceContext, use_workspace
 
 from .adapters import AgentDeadlineExceeded
 from .evaluator import ExternalValidator
@@ -26,21 +25,6 @@ from .task_loader import LoadedBenchmark
 from .workspace import PreparedWorkspace, WorkspaceManager
 
 AgentFactory = Callable[[SessionManager], Agent]
-
-
-@contextmanager
-def _active_tool_workspace(path: Path) -> Iterator[None]:
-    previous_cwd = get_cwd()
-    previous_sandbox = get_sandbox()
-    resolved = set_cwd(str(path))
-    if resolved.startswith("错误:"):
-        raise RuntimeError(resolved)
-    set_sandbox(True)
-    try:
-        yield
-    finally:
-        set_cwd(previous_cwd)
-        set_sandbox(previous_sandbox)
 
 
 class TaskRunner:
@@ -90,10 +74,14 @@ class TaskRunner:
         try:
             prepared = self.workspace_manager.prepare(task)
             session_manager = SessionManager(storage_dir=str(output / "sessions"))
-            agent = self.agent_factory(session_manager)
-            if hasattr(agent, "set_permission_mode"):
-                agent.set_permission_mode("auto")
-            with _active_tool_workspace(prepared.path):
+            with use_workspace(WorkspaceContext(cwd=str(prepared.path))) as workspace:
+                agent = self.agent_factory(session_manager)
+                workspace.cwd = str(prepared.path)
+                workspace.sandbox = True
+                if isinstance(agent, Agent):
+                    agent.workspace = workspace
+                if hasattr(agent, "set_permission_mode"):
+                    agent.set_permission_mode("auto")
                 try:
                     if hasattr(agent, "run_task"):
                         final_answer = agent.run_task(

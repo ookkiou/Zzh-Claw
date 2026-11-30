@@ -20,7 +20,7 @@ from prompt_toolkit.completion import Completer, Completion
 from ...ai import LLMClient
 from ...agent import Agent
 from ...coding.tools import (
-    set_cwd, get_cwd, set_sandbox,
+    set_cwd, get_cwd, set_sandbox, get_sandbox, use_workspace,
     list_skills, load_skill, create_skill, get_skills_dirs,
 )
 
@@ -114,6 +114,12 @@ def run_cli():
     """运行命令行界面"""
     llm = LLMClient()
     agent = Agent(llm)
+    with use_workspace(agent.workspace):
+        _run_cli(agent)
+
+
+def _run_cli(agent):
+    llm = agent.llm
 
     # 输入会话：历史记录(↑↓翻) + 自动建议 + 斜杠命令补全(Tab)
     history_file = os.path.expanduser("~/.zzhclaw/history")
@@ -263,8 +269,7 @@ def run_cli():
                 elif cmd == "sandbox":
                     parts = user_input.split()
                     if len(parts) < 2:
-                        from ...coding.tools.registry import _WORKSPACE
-                        state = "开启" if _WORKSPACE["sandbox"] else "关闭"
+                        state = "开启" if get_sandbox() else "关闭"
                         console.print(f"写沙箱当前: [cyan]{state}[/cyan]（用法: /sandbox on|off）")
                     elif parts[1].lower() in ("on", "true", "1"):
                         set_sandbox(True)

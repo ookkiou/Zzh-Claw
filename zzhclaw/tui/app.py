@@ -13,7 +13,7 @@ from rich.markup import escape
 from ..ai import LLMClient
 from ..agent import Agent
 from ..coding.tools import (
-    set_cwd, get_cwd, set_sandbox,
+    set_cwd, get_cwd, set_sandbox, get_sandbox, use_workspace,
     list_skills, load_skill, create_skill, get_skills_dirs,
 )
 
@@ -228,6 +228,10 @@ class ZzhClawApp(App):
 
     async def on_input_submitted(self, event: Input.Submitted) -> None:
         """用户提交输入"""
+        with use_workspace(self.agent.workspace):
+            await self._handle_input_submitted(event)
+
+    async def _handle_input_submitted(self, event: Input.Submitted) -> None:
         user_input = event.value
         if not user_input.strip():
             return
@@ -341,8 +345,7 @@ class ZzhClawApp(App):
             elif cmd == "sandbox":
                 parts = user_input.split()
                 if len(parts) < 2:
-                    from ..coding.tools.registry import _WORKSPACE
-                    state = "开启" if _WORKSPACE["sandbox"] else "关闭"
+                    state = "开启" if get_sandbox() else "关闭"
                     await log.mount(Static(f"写沙箱当前: [cyan]{state}[/cyan]（用法: /sandbox on|off）"))
                 elif parts[1].lower() in ("on", "true", "1"):
                     set_sandbox(True)

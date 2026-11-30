@@ -66,13 +66,13 @@ def _block_real_network(request, monkeypatch):
 def workspace(tmp_path):
     """把工具层的工作区指向本测试专属的 tmp_path。
 
-    registry 用 threading.local 存 cwd（默认是进程启动目录）且写沙箱默认开启，
+    工具的默认 cwd 是进程启动目录，且写沙箱默认开启，
     不重定向的话：相对路径会解析到仓库根目录，且 tmp_path 会被沙箱判为越界。
     """
     from zzhclaw.coding.tools import registry
 
     prev_cwd = registry.get_cwd()
-    prev_sandbox = registry._WORKSPACE.get("sandbox", True)
+    prev_sandbox = registry.get_sandbox()
     prev_skills = registry.get_skills_dir()
 
     project_skills_root = tmp_path / "cwd"

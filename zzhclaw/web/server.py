@@ -24,7 +24,7 @@ from ..ai import LLMClient
 from ..agent import Agent
 from ..coding.session import SessionManager
 from ..coding.tools import (
-    set_cwd, get_cwd, set_sandbox,
+    set_cwd, get_cwd, set_sandbox, get_sandbox, use_workspace,
     list_skills, load_skill, create_skill, get_skills_dirs,
 )
 
@@ -130,6 +130,11 @@ def create_app() -> FastAPI:
         llm = LLMClient()
         sm = SessionManager()
         agent = Agent(llm, sm)
+        with use_workspace(agent.workspace):
+            await handle_websocket(ws, agent)
+
+    async def handle_websocket(ws: WebSocket, agent: Agent):
+        sm = agent.session_manager
 
         # 确认机制：threading.Event + 结果存储
         confirm_event = threading.Event()
@@ -217,9 +222,8 @@ def create_app() -> FastAPI:
                             continue
 
                         elif cmd == "sandbox":
-                            from ..coding.tools.registry import _WORKSPACE
                             if not arg:
-                                state = "开启" if _WORKSPACE["sandbox"] else "关闭"
+                                state = "开启" if get_sandbox() else "关闭"
                                 await ws.send_json({"type": "system_message", "content": f"写沙箱当前: {state}（用法: /sandbox on|off）"})
                             elif arg.lower() in ("on", "true", "1"):
                                 set_sandbox(True)

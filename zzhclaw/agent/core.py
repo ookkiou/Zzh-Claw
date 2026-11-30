@@ -8,7 +8,10 @@ from typing import Any, Callable, Dict, List, Optional
 
 from ..ai import LLMClient
 from ..coding.session import SessionManager
-from ..coding.tools import execute_tool, get_tools_with_cwd, is_readonly_tool
+from ..coding.tools import (
+    WorkspaceContext, use_workspace, get_cwd, get_sandbox,
+    execute_tool, get_tools_with_cwd, is_readonly_tool,
+)
 
 # 默认系统指令：引导模型在请求模糊时先澄清再行动
 DEFAULT_SYSTEM_PROMPT = (
@@ -34,7 +37,11 @@ class Agent:
         permission_mode: str = "confirm",
         auto_title: bool = True,
         read_file_ranges: bool = False,
+        workspace: Optional[WorkspaceContext] = None,
     ):
+        self.workspace = workspace if workspace is not None else WorkspaceContext(
+            cwd=get_cwd(), sandbox=get_sandbox()
+        )
         self.llm = llm or LLMClient()
         self.session_manager = session_manager or SessionManager()
         self.system_prompt = system_prompt
@@ -119,6 +126,22 @@ class Agent:
         on_event: 结构化生命周期事件回调，供评测与可观测性使用；不替代已有回调。
         on_title: 首次自动命名完成后的标题回调，不向聊天历史插入消息。
         """
+        with use_workspace(self.workspace):
+            return self._run(
+                user_input,
+                on_tool_call=on_tool_call,
+                on_tool_result=on_tool_result,
+                confirm_tool=confirm_tool,
+                on_token=on_token,
+                max_iterations=max_iterations,
+                on_event=on_event,
+                on_title=on_title,
+            )
+
+    def _run(
+        self, user_input, *, on_tool_call, on_tool_result, confirm_tool,
+        on_token, max_iterations, on_event, on_title,
+    ):
         def emit(event_type: str, **payload: Any) -> None:
             if on_event:
                 on_event({"event_type": event_type, **payload})

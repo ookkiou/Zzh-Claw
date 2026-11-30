@@ -5,7 +5,9 @@ from pathlib import Path
 from fake_llm import FakeLLM, tool_call
 
 from zzhclaw.agent import Agent
-from zzhclaw.coding.tools import get_cwd, get_sandbox
+from zzhclaw.coding.tools import (
+    WorkspaceContext, get_cwd, get_sandbox, set_cwd, set_sandbox,
+)
 from zzhclaw.eval import TaskRunner, ValidatorConfig, load_benchmark
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -79,6 +81,41 @@ def test_runner_completes_edit_validate_trace_and_result(tmp_path):
     ]
     assert list((run_root / "workspaces").iterdir()) == []
     assert not list(task_dir.glob(".result.json.*.tmp"))
+
+
+def test_runner_overrides_factory_workspace_and_enables_sandbox(tmp_path):
+    benchmark = load_benchmark(SAMPLE_MANIFEST)
+    outside = tmp_path / "other-checkout"
+    outside.mkdir()
+    (outside / "text_utils.py").write_text("must stay unchanged")
+
+    class CheckingLLM(FakeLLM):
+        def chat_stream(self, messages, tools=None):
+            assert get_cwd() != str(outside)
+            assert get_sandbox() is True
+            yield from super().chat_stream(messages, tools=tools)
+
+    def build(session_manager):
+        set_cwd(str(outside))
+        set_sandbox(False)
+        return Agent(
+            llm=CheckingLLM([
+                tool_call("write_file", json.dumps({
+                    "path": "text_utils.py",
+                    "content": 'def normalize_whitespace(text):\n    return " ".join(text.split())\n',
+                })),
+                "done",
+            ]),
+            session_manager=session_manager,
+            auto_title=False,
+            workspace=WorkspaceContext(str(outside), False),
+        )
+
+    runner = TaskRunner(
+        benchmark, tmp_path / "run", build, run_id="run-1", model="fake-model"
+    )
+    assert runner.run(benchmark.task_by_id("python-002")).status == "passed"
+    assert (outside / "text_utils.py").read_text() == "must stay unchanged"
 
 
 def test_runner_records_failed_validation(tmp_path):

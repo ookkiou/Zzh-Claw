@@ -3,6 +3,8 @@ zzhclaw.tools - 内置工具定义
 """
 
 from .registry import (
+    WorkspaceContext,
+    use_workspace,
     TOOLS,
     execute_tool,
     read_file,
@@ -32,6 +34,8 @@ from .registry import (
 )
 
 __all__ = [
+    "WorkspaceContext",
+    "use_workspace",
     "TOOLS",
     "execute_tool",
     "read_file",

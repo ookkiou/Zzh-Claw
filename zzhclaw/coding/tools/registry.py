@@ -11,6 +11,8 @@ import glob
 import threading
 import fcntl
 from contextlib import contextmanager
+from contextvars import ContextVar
+from dataclasses import dataclass, field
 from typing import Dict, Any, List, Optional
 
 from zzhclaw.runtime import ToolResult, run_command
@@ -76,27 +78,40 @@ def check_dangerous_command(command: str) -> Optional[str]:
 
 
 # ===== 工作目录管理 =====
-# 使用 threading.local 隔离每个 Agent 线程的工作目录，支持多任务并发。
-_local = threading.local()
+@dataclass
+class WorkspaceContext:
+    """由 Agent 持有的工作目录与写入范围设置。"""
+
+    cwd: str = field(default_factory=os.getcwd)
+    sandbox: bool = True
 
 
-def _get_workspace() -> Dict[str, Any]:
-    """获取当前线程的工作区配置（懒初始化）"""
-    if not hasattr(_local, "workspace"):
-        _local.workspace = {"cwd": os.getcwd(), "sandbox": True}
-    return _local.workspace
+_active_workspace: ContextVar[WorkspaceContext | None] = ContextVar(
+    "zzhclaw_workspace", default=None
+)
+# 未绑定 Agent 的直接工具调用保留线程隔离，不向 to_thread 传播可变默认对象。
+_unbound_workspace = threading.local()
 
 
-# 向后兼容：保留 _WORKSPACE 名称供内部使用，实际代理到线程局部存储
-class _WorkspaceProxy:
-    def __getitem__(self, key):
-        return _get_workspace()[key]
-    def __setitem__(self, key, value):
-        _get_workspace()[key] = value
-    def get(self, key, default=None):
-        return _get_workspace().get(key, default)
+def _get_workspace() -> WorkspaceContext:
+    """直接使用工具时保留当前上下文的默认工作区。"""
+    workspace = _active_workspace.get()
+    if workspace is not None:
+        return workspace
+    if not hasattr(_unbound_workspace, "workspace"):
+        _unbound_workspace.workspace = WorkspaceContext()
+    return _unbound_workspace.workspace
 
-_WORKSPACE = _WorkspaceProxy()
+
+@contextmanager
+def use_workspace(workspace: WorkspaceContext):
+    """在 UI 或执行线程中绑定同一工作区，结束或异常时恢复原上下文。"""
+    token = _active_workspace.set(workspace)
+    try:
+        yield workspace
+    finally:
+        _active_workspace.reset(token)
+
 
 # ===== Skill 目录 =====
 # 约定：<skills_dir>/<name>/SKILL.md，每个 SKILL.md 可带 YAML frontmatter（name/description）。
@@ -158,41 +173,41 @@ def set_cwd(path: str) -> str:
     abs_path = os.path.abspath(os.path.expanduser(path))
     if not os.path.isdir(abs_path):
         return ToolResult(f"错误: 目录不存在: {abs_path}", error_code="tool_error")
-    _WORKSPACE["cwd"] = abs_path
+    _get_workspace().cwd = abs_path
     return abs_path
 
 
 def get_cwd() -> str:
     """获取当前工作目录"""
-    return _WORKSPACE["cwd"]
+    return _get_workspace().cwd
 
 
 def set_sandbox(enabled: bool) -> None:
     """开关 write_file 沙箱（限制写入 cwd 内）"""
-    _WORKSPACE["sandbox"] = enabled
+    _get_workspace().sandbox = enabled
 
 
 def get_sandbox() -> bool:
-    """返回当前线程的写沙箱状态。"""
-    return bool(_WORKSPACE.get("sandbox", True))
+    """返回当前工作区的写沙箱状态。"""
+    return _get_workspace().sandbox
 
 
 def _resolve_path(path: str) -> str:
     """解析路径：相对路径基于 cwd，绝对路径规范化"""
     if os.path.isabs(path):
         return os.path.normpath(path)
-    return os.path.normpath(os.path.join(_WORKSPACE["cwd"], path))
+    return os.path.normpath(os.path.join(get_cwd(), path))
 
 
 def _check_write_sandbox(resolved_path: str) -> Optional[str]:
     """写沙箱检查：路径必须在 cwd 内。返回错误信息或 None（放行）"""
-    if not _WORKSPACE["sandbox"]:
+    if not get_sandbox():
         return None
     real_target = os.path.realpath(resolved_path)
-    real_cwd = os.path.realpath(_WORKSPACE["cwd"])
+    real_cwd = os.path.realpath(get_cwd())
     if not (real_target == real_cwd or real_target.startswith(real_cwd + os.sep)):
         return ToolResult(
-            f"错误: 写入被沙箱拒绝。目标 {resolved_path} 不在工作目录 {_WORKSPACE['cwd']} 内。\n"
+            f"错误: 写入被沙箱拒绝。目标 {resolved_path} 不在工作目录 {get_cwd()} 内。\n"
             "如需写入外部路径，请用 /sandbox off 关闭沙箱（谨慎）。",
             error_code="workspace_violation",
         )
@@ -201,8 +216,8 @@ def _check_write_sandbox(resolved_path: str) -> Optional[str]:
 
 def get_tools_with_cwd(*, read_file_ranges: bool = False) -> List[Dict[str, Any]]:
     """返回工具列表，描述里动态注入当前工作目录（让模型知道相对路径基准）"""
-    cwd = _WORKSPACE["cwd"]
-    sandbox_note = "（写沙箱已启用，只能写工作目录内）" if _WORKSPACE["sandbox"] else "（写沙箱已关闭）"
+    cwd = get_cwd()
+    sandbox_note = "（写沙箱已启用，只能写工作目录内）" if get_sandbox() else "（写沙箱已关闭）"
     tools = []
     for tool in TOOLS:
         t = json.loads(json.dumps(tool))  # 深拷贝，避免污染原 TOOLS
@@ -638,7 +653,7 @@ def run_bash(command: str) -> str:
             "如确需执行，请提示用户手动在终端运行，或拆分为更安全的子命令。",
             error_code="policy_rejected",
         )
-    result = run_command(command, shell=True, cwd=_WORKSPACE["cwd"], timeout=30)
+    result = run_command(command, shell=True, cwd=get_cwd(), timeout=30)
     output = result.stdout
     if result.stderr:
         output += "\n" + result.stderr
