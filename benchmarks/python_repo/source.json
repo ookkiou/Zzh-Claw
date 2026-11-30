@@ -25,7 +25,6 @@
     "tests/test_summarization.py": "6df31aadfb3666a8b0fbb1a7e1efa9290dacd6871051cc3c5794a560f1ba91c6",
     "tests/test_tool_schema.py": "b4be51642aca072f46233e09028df6ce0800f59cd9e4897156e46b216b429ae1",
     "tests/test_workspace_sandbox.py": "dcbdceafa7def0f88493b7d991340e380016ff3e3c87405e8af72ed3099421d2",
-    "zzhclaw/.DS_Store": "e4a2a6bc267ec5c291f962096cd427b2a297a935977179234b2a9df42d57de7f",
     "zzhclaw/__init__.py": "b28a1b8fb21f40d51f1abd51dbf910a831c82c0ae7a919d4926c5ba951396a28",
     "zzhclaw/__main__.py": "1dfde1a6a68ac83ed61c2e8b108fb29c54c0009b6dd9bcf85c0591580fa76318",
     "zzhclaw/agent/__init__.py": "3bd3af0c556b464cf272103bf258b49d2132159cad6f86cdf54d529b034a3a19",
@@ -47,5 +46,8 @@
     "zzhclaw/web/static/index.html": "72e44dcce7094d0b2b684749542e058bba520848f86974463579d7dbed2d2146",
     "zzhclaw/web/static/style.css": "046b2bfd162096982fcb8174a421196c6267b6820ced3c613b0d1de3235ac804"
   },
-  "origin": "maintainer-authored reproductions of unmodified historical source"
+  "origin": "maintainer-authored reproductions of unmodified historical source",
+  "excluded_files": {
+    "zzhclaw/.DS_Store": "macOS Finder metadata; not part of the portable application snapshot"
+  }
 }

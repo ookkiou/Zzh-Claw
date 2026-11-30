@@ -4,7 +4,7 @@
 
 这套任务使用 ZzhClaw 的真实历史源码，要求在完整仓库中定位问题、修改实现并通过原有回归测试。6 个任务共用固定源快照，每次运行仍复制成独立工作区。
 
-来源提交：[2ab74cee27b48a1241c0e7cdc0e2c5430087de5a](https://github.com/ookkiou/Zzh-Claw/tree/2ab74cee27b48a1241c0e7cdc0e2c5430087de5a)，MIT 许可证保留在快照内。42 个原始文件共 288,208 字节，包含应用源码、Web 静态资源、配置、README、许可证与原有测试。原文件逐项 SHA256 见 [source.json](source.json)。原始实现未作缺陷注入；任务需求和复现用例由本项目维护者根据该版本行为编写，不是收录的上游 issue/PR。
+来源提交：[2ab74cee27b48a1241c0e7cdc0e2c5430087de5a](https://github.com/ookkiou/Zzh-Claw/tree/2ab74cee27b48a1241c0e7cdc0e2c5430087de5a)，MIT 许可证保留在快照内。41 个原始文件共 280,012 字节（排除 macOS Finder 元数据 `.DS_Store`），包含应用源码、Web 静态资源、配置、README、许可证与原有测试。原文件逐项 SHA256 见 [source.json](source.json)。原始实现未作缺陷注入；任务需求和复现用例由本项目维护者根据该版本行为编写，不是收录的上游 issue/PR。
 
 | ID | Split | 任务 | 修复要求 |
 |---|---|---|---|

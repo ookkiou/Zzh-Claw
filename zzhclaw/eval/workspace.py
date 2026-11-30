@@ -94,7 +94,8 @@ class WorkspaceManager:
                 source,
                 path,
                 ignore=shutil.ignore_patterns(
-                    "__pycache__", "*.pyc", "*.pyo", "*.lock", ".pytest_cache"
+                    "__pycache__", "*.pyc", "*.pyo", "*.lock", ".pytest_cache",
+                    ".DS_Store",
                 ),
             )
             marker = {

@@ -6,12 +6,14 @@ import pytest
 from fake_llm import FakeLLM, tool_call
 
 from zzhclaw.agent import Agent
-from zzhclaw.eval import BatchRunner, load_benchmark
+from zzhclaw.eval import BatchRunner, WorkspaceManager, load_benchmark
+from zzhclaw.eval.batch import benchmark_digest
 from zzhclaw.eval.cli import main
 from zzhclaw.eval.compare import compare_runs, comparison_markdown
 from zzhclaw.eval.metrics import aggregate
 from zzhclaw.eval.models import TraceEvent
 from zzhclaw.eval.report import generate_report, load_run
+from zzhclaw.eval.verification import reference_files
 
 
 @pytest.fixture
@@ -57,6 +59,43 @@ def benchmark(tmp_path):
         )
     )
     return load_benchmark(manifest)
+
+
+def test_finder_metadata_does_not_change_digest_or_workspace(benchmark, tmp_path):
+    task = benchmark.tasks[0]
+    fixture = benchmark.fixture_path(task)
+    nested = fixture / "nested"
+    nested.mkdir()
+    (nested / "source.txt").write_text("application data")
+    reference = benchmark.root / "references" / task.id
+    (reference / "nested").mkdir(parents=True)
+    (reference / "nested" / "source.txt").write_text("reference data")
+    original_references = reference_files(benchmark, task)
+    original_digest = benchmark_digest(benchmark)
+    metadata = [
+        fixture / ".DS_Store",
+        nested / ".DS_Store",
+        reference / ".DS_Store",
+        reference / "nested" / ".DS_Store",
+    ]
+    for path in metadata:
+        path.write_bytes(b"Finder metadata")
+
+    assert benchmark_digest(benchmark) == original_digest
+    assert reference_files(benchmark, task) == original_references
+    with WorkspaceManager(benchmark, tmp_path / "run").prepare(task) as prepared:
+        assert not list(prepared.path.rglob(".DS_Store"))
+        assert (prepared.path / "nested" / "source.txt").read_text() == "application data"
+
+    for path in metadata:
+        path.write_bytes(b"changed Finder metadata")
+    assert benchmark_digest(benchmark) == original_digest
+    assert reference_files(benchmark, task) == original_references
+    for path in metadata:
+        path.unlink()
+    assert benchmark_digest(benchmark) == original_digest
+    (nested / "source.txt").write_text("changed application data")
+    assert benchmark_digest(benchmark) != original_digest
 
 
 def agent_factory(fail_indices=(), interrupt_indices=()):

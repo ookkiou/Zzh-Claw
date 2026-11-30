@@ -14,7 +14,11 @@ def reference_files(benchmark, task):
         raise ValueError(f"参考实现缺失或路径越界: {task.id}")
     files = []
     for path in sorted(root.rglob("*")):
-        if "__pycache__" in path.parts or path.suffix == ".pyc":
+        if (
+            "__pycache__" in path.parts
+            or path.suffix == ".pyc"
+            or path.name == ".DS_Store"
+        ):
             continue
         if path.is_symlink():
             raise ValueError(f"参考实现不支持软链接: {path}")

@@ -25,7 +25,9 @@ def test_source_snapshot_and_frozen_regression_are_original_bytes():
     source = json.loads((ROOT / "source.json").read_text())
     assert source["commit"] == "2ab74cee27b48a1241c0e7cdc0e2c5430087de5a"
     assert source["license"] == "MIT"
-    assert len(source["files"]) == 42
+    assert len(source["files"]) == 41
+    assert "zzhclaw/.DS_Store" in source["excluded_files"]
+    assert not any(Path(name).name == ".DS_Store" for name in source["files"])
     for name, digest in source["files"].items():
         path = ROOT / source["snapshot"] / name
         assert hashlib.sha256(path.read_bytes()).hexdigest() == digest, name

@@ -24,7 +24,11 @@ def benchmark_digest(benchmark: LoadedBenchmark) -> str:
         roots.append(benchmark.root / "references")
     for root in roots:
         for path in root.rglob("*"):
-            if "__pycache__" in path.parts or path.suffix in {".pyc", ".lock"}:
+            if (
+                "__pycache__" in path.parts
+                or path.suffix in {".pyc", ".lock"}
+                or path.name == ".DS_Store"
+            ):
                 continue
             if path.is_symlink():
                 raise ValueError(f"benchmark 资源暂不支持软链接: {path}")
