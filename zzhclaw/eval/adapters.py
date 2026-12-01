@@ -9,7 +9,7 @@ import sys
 from pathlib import Path
 from typing import Protocol
 
-from zzhclaw.runtime import run_command
+from zzhclaw.runtime import add_git_ceiling, run_command
 
 from .models import TraceEvent
 from .storage import write_json_atomic
@@ -68,6 +68,7 @@ class SubprocessAdapter:
                 "HTTPS_PROXY",
                 "HTTP_PROXY",
                 "NO_PROXY",
+                "GIT_CEILING_DIRECTORIES",
             }
             or key.startswith(("OPENAI_", "ANTHROPIC_"))
         }
@@ -75,6 +76,7 @@ class SubprocessAdapter:
         home = output / "agent-home"
         home.mkdir(exist_ok=True)
         env.update(HOME=str(home), PYTHONDONTWRITEBYTECODE="1", NO_COLOR="1")
+        add_git_ceiling(env, Path(workspace).resolve().parent)
         request = output / "agent-request.json"
         events = output / "worker-events.jsonl"
         answer = output / "worker-answer.json"

@@ -1,4 +1,6 @@
 import json
+import shutil
+import subprocess
 from dataclasses import replace
 from pathlib import Path
 
@@ -205,3 +207,39 @@ def test_runner_can_preserve_failed_workspace(tmp_path):
     kept = list((run_root / "workspaces").iterdir())
     assert len(kept) == 1
     assert (kept[0] / "repo" / "calculator.py").is_file()
+
+
+def test_runner_isolates_workspace_from_parent_git_repo(tmp_path):
+    if shutil.which("git") is None:
+        return
+    host_repo = tmp_path / "host-repo"
+    host_repo.mkdir()
+    subprocess.run(["git", "init", "-q"], cwd=host_repo, check=True)
+    benchmark = load_benchmark(SAMPLE_MANIFEST)
+    task = benchmark.task_by_id("python-002")
+    run_root = host_repo / "runs" / "r1"
+    result = TaskRunner(
+        benchmark,
+        run_root,
+        factory([
+            tool_call(
+                "run_bash",
+                json.dumps({"command": "git rev-parse --is-inside-work-tree"}),
+                call_id="git-1",
+            ),
+            "checked",
+        ]),
+        run_id="run-1",
+        model="fake-model",
+    ).run(task)
+
+    assert result.status == "failed"
+    events = [
+        json.loads(line)
+        for line in (run_root / "tasks" / task.id / "trace.jsonl")
+        .read_text(encoding="utf-8")
+        .splitlines()
+    ]
+    tool_result = next(e for e in events if e["event_type"] == "tool_result")
+    assert "not a git repository" in tool_result["result"]
+    assert "(退出码: 128)" in tool_result["result"]

@@ -78,6 +78,8 @@ def test_default_tool_environment_excludes_credentials(tmp_path, monkeypatch):
     assert env["PATH"] == os.environ["PATH"]
     assert "PYTHONPATH" in command_environment({"PYTHONPATH": "fixture"})
     assert command_environment()["ZZHCLAW_PYTHON"] == sys.executable
+    monkeypatch.setenv("GIT_CEILING_DIRECTORIES", "/tmp/eval-ceiling")
+    assert command_environment()["GIT_CEILING_DIRECTORIES"] == "/tmp/eval-ceiling"
 
 
 def test_explicit_model_env_and_split_chunk_secret_redaction(tmp_path):

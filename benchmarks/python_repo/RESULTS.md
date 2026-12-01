@@ -59,3 +59,42 @@ test 非通过案例：0；规则诊断：{}。
 当前 `source.json` 明确排除该项，快照应用文件为 41 个、280,012 字节，其余原始文件的 SHA256 保持不变。
 工作区复制、参考修复文件收集和资源指纹计算也会忽略 `.DS_Store`，避免本地 Finder 元数据影响跨平台复现；旧运行的指纹不能用于续跑新版本。
 此修正没有改动任务、应用源码、参考修复或验收测试；上面的历史成绩和指纹仍描述当时运行，不是修正后的新实验。
+
+## 2026-12-01 `read_file` 行范围读取受控实验（`deepseek-flash`）
+
+日期：2026-12-01（Asia/Shanghai）。在可移植快照与已接入 token 观测的版本上，对 `read_file` 行范围读取（`--read-file-ranges` 关闭 vs 开启）进行了真实模型配对实验。
+
+### 实验配置
+
+- 宿主源码基线：`72e6c611b4dc41c217c36bf3cc901c77dd221d82`（`dirty_worktree=false`），`implementation_digest=342ab820ba5c84a715b7fd38a8f03ddc38f24d36ce5d9150dc18e384104991e3`，`benchmark_digest=77e1b1f122e87905df4abbd581084a6c0b4a9314df10658b5100d7fbaee8562a`。
+- 请求模型 ID：`deepseek-flash`（`api.deepseek.com`），默认系统 Prompt（SHA256 `c38ca0fa44f06da2bc70e3657ae60e2613567ef3ac7413acddb2110bf4072d0a`），`auto_title=false`，`stream_usage=true`，未配置单价（费用显示 `N/A`）。
+- 预算：`max_iterations=24`，`task_timeout=300` 秒（子进程隔离），`validator_timeout=90` 秒。
+- `dev` 预检（`repo-001`～`repo-003` 各 1 次）：两侧均 `3/3 (100.0%)` 通过，所有请求返回 usage；总输入 token `780,268 → 718,229`（`-7.95%`）。预试未用于调整 Prompt 或验收，随后冻结运行 `test`。
+- 一次因本机断网/休眠中断的早期 `test` 试跑保留在本地 `runs/repo-test-full-network-draft`，不计入以下正式统计。
+
+### `test` 主结果（`repo-004`～`repo-006` × 3 repeats = 9 attempts/组）
+
+| 指标 | 关闭行范围 (`repo-test-full`) | 开启行范围 (`repo-test-ranges`) | 变化 |
+|---|---:|---:|---:|
+| 任务成功率 / 观测 pass@3 / consistency@3 | 100.0% (9/9) | 100.0% (9/9) | 0.0% |
+| 请求 usage 覆盖度 | 168/168 (9/9 attempts) | 173/173 (9/9 attempts) | — |
+| 总输入 token | 2,812,212 | 2,623,660 | -188,552 (-6.71%) |
+| 单次平均输入 token | 312,468.00 | 291,517.78 | -20,950.22 (-6.71%) |
+| 总输出 token | 71,808 | 63,985 | -7,823 (-10.89%) |
+| 端到端平均耗时 | 68,494.78 ms | 62,060.33 ms | -6,434.45 ms (-9.39%) |
+| LLM 请求总耗时 | 567,823 ms | 509,833 ms | -10.21% |
+| 请求次数 (`request_count`) | 168 | 173 | +2.98% |
+| 平均工具调用 | 21.67 | 22.22 | +0.55 |
+| `tool_error_rate` | 0.5% | 0.0% | -0.5 pp |
+| `max_iteration_rate` | 22.2% (2/9) | 22.2% (2/9) | 0.0 pp |
+
+逐题 3 次均值（`input_tokens`）：
+- `repo-004`：`401,990.0 → 358,926.3`（`-10.71%`）
+- `repo-005`：`250,735.7 → 342,966.3`（`+36.78%`）
+- `repo-006`：`284,678.3 → 172,660.7`（`-39.35%`）
+
+### 轨迹分析与局限
+
+- **工具采用率分化**：`repo-test-ranges` 中共有 `33/47`（`70.2%`）次 `read_file` 使用了 `start_line`/`end_line`。全部使用行范围的 `repo-006`（`21/21`）输入 token 下降 `39.35%`；而 `repo-005` 中模型仍习惯先全文读取大文件（仅 `6/14` 使用行范围）且部分重复出现结尾多轮检查，导致该题平均输入 token 上升。
+- **暴露的评测隔离问题**：两侧均有 `2/9` 次触及 `max_iterations=24`。轨迹显示复制出的任务工作区无 `.git` 目录，Agent 在结尾调用 `git status`/`git diff` 时向上找到宿主仓库 `.git`，引发额外多轮空转（`repo-test-full` 8 次、`repo-test-ranges` 16 次）；后续版本已通过 `GIT_CEILING_DIRECTORIES` 修复。
+- **结论边界**：两侧任务成功率均保持 `100.0%`（仍存在成绩饱和）；单题仅 3 次重复、样本量为 3 道同仓库任务，未控制随机种子或服务时间漂移，未作统计显著性检验。本地完整产物位于 `runs/{repo-dev-full,repo-dev-ranges,repo-dev-comparison.md,repo-test-full,repo-test-ranges,repo-test-comparison.md}`（被 Git 忽略）。

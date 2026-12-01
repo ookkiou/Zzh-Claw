@@ -119,6 +119,10 @@ def test_aider_uses_only_fixture_and_validator_is_authority(tmp_path, monkeypatc
     assert result.status == "passed" and result.tool_calls == 0
     assert seen["command"][seen["command"].index("--model") + 1] == "openai/test-model"
     assert seen["env"]["HOME"].endswith("agent-home")
+    assert (
+        str(seen["cwd"].resolve().parent)
+        in seen["env"]["GIT_CEILING_DIRECTORIES"].split(os.pathsep)
+    )
 
 
 def test_external_failed_is_not_falsely_no_tool_action(tmp_path):
@@ -193,6 +197,34 @@ def test_worker_partial_events_and_final_answer_replayed(tmp_path, monkeypatch):
         task, cwd, output, recorder
     )
     assert result == "done" and len(recorder.events) == 2
+
+
+def test_subprocess_adapter_sets_git_ceiling_to_workspace_parent(tmp_path, monkeypatch):
+    benchmark = load_benchmark(MANIFEST)
+    task = benchmark.task_by_id("python-001")
+    output = tmp_path / "output"
+    output.mkdir()
+    cwd = tmp_path / "run" / "repo"
+    cwd.mkdir(parents=True)
+    seen = {}
+
+    def fake(command, *, cwd, env, output, timeout):
+        seen["env"] = env
+        Path(output / "worker-answer.json").write_text(
+            json.dumps({"final_answer": "ok"})
+        )
+        return "ok"
+
+    monkeypatch.setattr("zzhclaw.eval.adapters.supervised", fake)
+    assert (
+        SubprocessAdapter("zzhclaw", model="fake", prompt="system").run_task(
+            task, cwd, output, TrajectoryRecorder()
+        )
+        == "ok"
+    )
+    assert str(cwd.resolve().parent) in seen["env"]["GIT_CEILING_DIRECTORIES"].split(
+        os.pathsep
+    )
 
 
 def test_workspace_package_cannot_shadow_host_worker(tmp_path, monkeypatch):

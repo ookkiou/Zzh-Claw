@@ -74,10 +74,14 @@ class TaskRunner:
         try:
             prepared = self.workspace_manager.prepare(task)
             session_manager = SessionManager(storage_dir=str(output / "sessions"))
-            with use_workspace(WorkspaceContext(cwd=str(prepared.path))) as workspace:
+            ceiling = str(prepared.path.resolve().parent)
+            with use_workspace(
+                WorkspaceContext(cwd=str(prepared.path), git_ceiling=ceiling)
+            ) as workspace:
                 agent = self.agent_factory(session_manager)
                 workspace.cwd = str(prepared.path)
                 workspace.sandbox = True
+                workspace.git_ceiling = ceiling
                 if isinstance(agent, Agent):
                     agent.workspace = workspace
                 if hasattr(agent, "set_permission_mode"):

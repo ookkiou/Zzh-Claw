@@ -15,7 +15,7 @@ from contextvars import ContextVar
 from dataclasses import dataclass, field
 from typing import Dict, Any, List, Optional
 
-from zzhclaw.runtime import ToolResult, run_command
+from zzhclaw.runtime import ToolResult, command_environment, run_command
 
 try:
     from ddgs import DDGS
@@ -84,6 +84,7 @@ class WorkspaceContext:
 
     cwd: str = field(default_factory=os.getcwd)
     sandbox: bool = True
+    git_ceiling: Optional[str] = None
 
 
 _active_workspace: ContextVar[WorkspaceContext | None] = ContextVar(
@@ -418,7 +419,7 @@ TOOLS = [
                     },
                     "path": {
                         "type": "string",
-                        "description": "搜索起始路径（默认工作目录）",
+                        "description": "搜索起始路径（文件或目录，默认工作目录）",
                         "default": "."
                     },
                     "include": {
@@ -695,7 +696,9 @@ def run_bash(command: str) -> str:
             "如确需执行，请提示用户手动在终端运行，或拆分为更安全的子命令。",
             error_code="policy_rejected",
         )
-    result = run_command(command, shell=True, cwd=get_cwd(), timeout=30)
+    ceiling = _get_workspace().git_ceiling
+    env = command_environment(git_ceiling=ceiling) if ceiling else None
+    result = run_command(command, shell=True, cwd=get_cwd(), env=env, timeout=30)
     output = result.stdout
     if result.stderr:
         output += "\n" + result.stderr
@@ -772,11 +775,33 @@ def fetch_webpage(url: str, max_length: int = 10000) -> str:
         return ToolResult(f"获取网页错误: {e}", error_code="tool_error")
 
 
+def _scan_grep_file(
+    fpath: str,
+    display_path: str,
+    regex: re.Pattern[str],
+    matches: List[str],
+    max_results: int,
+) -> int:
+    """扫描单个文件并追加匹配行；成功打开返回 1，无法读取返回 0。"""
+    try:
+        with open(fpath, "r", encoding="utf-8", errors="ignore") as f:
+            for lineno, line in enumerate(f, 1):
+                if regex.search(line):
+                    matches.append(f"{display_path}:{lineno}: {line.rstrip()}")
+                    if len(matches) >= max_results:
+                        break
+        return 1
+    except OSError:
+        return 0
+
+
 def grep_files(pattern: str, path: str = ".", include: Optional[str] = None,
                max_results: int = 50, ignore_case: bool = False) -> str:
-    """在文件内容里搜索匹配正则的行（类似 grep -rn）"""
+    """在文件或目录内容里搜索匹配正则的行（类似 grep -rn）"""
     search_root = _resolve_path(path)
-    if not os.path.isdir(search_root):
+    is_dir = os.path.isdir(search_root)
+    is_file = os.path.isfile(search_root)
+    if not is_dir and not is_file:
         return ToolResult(f"错误: 目录不存在: {search_root}", error_code="tool_error")
 
     flags = re.IGNORECASE if ignore_case else 0
@@ -787,28 +812,34 @@ def grep_files(pattern: str, path: str = ".", include: Optional[str] = None,
 
     matches: List[str] = []
     files_scanned = 0
-    for root, dirs, files in os.walk(search_root):
-        # 原地修改 dirs 跳过忽略目录（影响 os.walk 后续遍历）
-        dirs[:] = [d for d in dirs if d not in _IGNORE_DIRS and not d.endswith(".egg-info")]
-        for fname in files:
-            if include and not fnmatch.fnmatch(fname, include):
-                continue
-            fpath = os.path.join(root, fname)
-            files_scanned += 1
+    if is_file:
+        fname = os.path.basename(search_root)
+        if not include or fnmatch.fnmatch(fname, include):
+            cwd = os.path.normpath(get_cwd())
             try:
-                with open(fpath, "r", encoding="utf-8", errors="ignore") as f:
-                    for lineno, line in enumerate(f, 1):
-                        if regex.search(line):
-                            rel = os.path.relpath(fpath, search_root)
-                            matches.append(f"{rel}:{lineno}: {line.rstrip()}")
-                            if len(matches) >= max_results:
-                                break
-            except OSError:
-                continue  # 跳过无权限/特殊文件
+                rel = os.path.relpath(search_root, cwd)
+                display = search_root if rel.startswith("..") else rel
+            except ValueError:
+                display = search_root
+            files_scanned += _scan_grep_file(
+                search_root, display, regex, matches, max_results
+            )
+    else:
+        for root, dirs, files in os.walk(search_root):
+            # 原地修改 dirs 跳过忽略目录（影响 os.walk 后续遍历）
+            dirs[:] = [d for d in dirs if d not in _IGNORE_DIRS and not d.endswith(".egg-info")]
+            for fname in files:
+                if include and not fnmatch.fnmatch(fname, include):
+                    continue
+                fpath = os.path.join(root, fname)
+                rel = os.path.relpath(fpath, search_root)
+                files_scanned += _scan_grep_file(
+                    fpath, rel, regex, matches, max_results
+                )
+                if len(matches) >= max_results:
+                    break
             if len(matches) >= max_results:
                 break
-        if len(matches) >= max_results:
-            break
 
     if not matches:
         return f"未找到匹配: {pattern}（扫描了 {files_scanned} 个文件）"

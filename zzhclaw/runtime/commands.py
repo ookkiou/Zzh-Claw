@@ -47,14 +47,35 @@ _ENV_ALLOWLIST = {
     "all_proxy",
     "REQUESTS_CA_BUNDLE",
     "CURL_CA_BUNDLE",
+    "GIT_CEILING_DIRECTORIES",
 }
 
 
-def command_environment(source: Mapping[str, str] | None = None) -> dict[str, str]:
+def add_git_ceiling(env: dict[str, str], ceiling: str | Path) -> dict[str, str]:
+    """向环境变量字典追加 git 向上查找的边界目录，避免穿透到外层仓库。"""
+    resolved = str(Path(ceiling).resolve())
+    ceilings = [
+        item
+        for item in env.get("GIT_CEILING_DIRECTORIES", "").split(os.pathsep)
+        if item
+    ]
+    if resolved not in ceilings:
+        ceilings.append(resolved)
+    env["GIT_CEILING_DIRECTORIES"] = os.pathsep.join(ceilings)
+    return env
+
+
+def command_environment(
+    source: Mapping[str, str] | None = None,
+    *,
+    git_ceiling: str | Path | None = None,
+) -> dict[str, str]:
     """普通工具环境；模型进程所需凭据须由调用方显式传入 env。"""
     source = os.environ if source is None else source
     result = {key: value for key, value in source.items() if key in _ENV_ALLOWLIST}
     result["ZZHCLAW_PYTHON"] = sys.executable
+    if git_ceiling:
+        add_git_ceiling(result, git_ceiling)
     return result
 
 

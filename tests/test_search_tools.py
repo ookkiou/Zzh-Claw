@@ -62,6 +62,15 @@ def test_grep_missing_directory_is_reported(tree):
     assert grep_files("x", path="ghost").startswith("错误: 目录不存在")
 
 
+def test_grep_supports_single_file_path(tree):
+    result = grep_files("handler", path="src/app.py")
+
+    assert result.startswith("找到 1 处匹配")
+    assert "src/app.py:3: def handler(request):" in result
+    assert "util.py" not in result
+    assert "扫描了 0 个文件" in grep_files("handler", path="src/app.py", include="*.md")
+
+
 def test_grep_survives_binary_like_files(tree):
     (tree.cwd / "blob.bin").write_bytes(b"\x00\xff\xfe not utf-8 at all")
 
