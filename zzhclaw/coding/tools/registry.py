@@ -523,13 +523,22 @@ def _file_lock(path: str, timeout: float = 10.0):
             lock_fd.close()
 
 
+_READ_FILE_MAX_CHARS = 50_000
+
+
 def read_file(
-    path: str, *, start_line: int | None = None, end_line: int | None = None
+    path: str,
+    *,
+    start_line: int | None = None,
+    end_line: int | None = None,
+    max_chars: int = _READ_FILE_MAX_CHARS,
 ) -> str:
-    """读取全文，或按从 1 开始的闭合行范围读取并标注行号。"""
+    """读取全文或按从 1 开始的闭合行范围读取，并限制单次返回字符数。"""
     for key, line in (("start_line", start_line), ("end_line", end_line)):
         if line is not None and (type(line) is not int or line < 1):
             return ToolResult(f"错误: {key} 必须是正整数", error_code="invalid_arguments")
+    if type(max_chars) is not int or max_chars < 1:
+        return ToolResult("错误: max_chars 必须是正整数", error_code="invalid_arguments")
     start = start_line or 1
     if end_line is not None and end_line < start:
         return ToolResult("错误: end_line 不能小于 start_line", error_code="invalid_arguments")
@@ -538,18 +547,51 @@ def read_file(
     try:
         with open(resolved, "r", encoding="utf-8") as f:
             if start_line is None and end_line is None:
-                return f.read()
+                content = f.read(max_chars + 1)
+                if len(content) <= max_chars:
+                    return content
+                notice = (
+                    f"\n\n... (内容已截断，最多保留 {max_chars} 字符；"
+                    "请先用 grep_files 定位或分段读取)"
+                )
+                return ToolResult(
+                    content[:max_chars] + notice,
+                    metadata={"truncated": True, "max_chars": max_chars},
+                )
             lines = []
+            total_chars = 0
+            truncated = False
+            actual_end = start - 1
             for number, line in enumerate(f, 1):
-                if number >= start:
-                    lines.append(f"{number}: {line}")
+                if number < start:
+                    continue
+                entry = f"{number}: {line}"
+                if total_chars + len(entry) > max_chars:
+                    if not lines:
+                        lines.append(entry[:max_chars])
+                        actual_end = number
+                    truncated = True
+                    break
+                lines.append(entry)
+                total_chars += len(entry)
+                actual_end = number
                 if number == end_line:
                     break
     except (OSError, ValueError) as e:
         return ToolResult(f"错误: {e}", error_code="tool_error")
     if not lines:
         return ToolResult(f"错误: 第 {start} 行不存在", error_code="invalid_arguments")
-    return f"行 {start}–{start + len(lines) - 1}：\n" + "".join(lines)
+    text = f"行 {start}–{actual_end}：\n" + "".join(lines)
+    if truncated:
+        notice = (
+            f"\n\n... (内容已截断，最多保留 {max_chars} 字符；"
+            "请缩小行范围或先用 grep_files 定位)"
+        )
+        return ToolResult(
+            text + notice,
+            metadata={"truncated": True, "max_chars": max_chars},
+        )
+    return text
 
 
 def write_file(path: str, content: str) -> str:

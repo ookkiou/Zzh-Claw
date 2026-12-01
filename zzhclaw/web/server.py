@@ -195,7 +195,7 @@ def create_app() -> FastAPI:
                 data = await ws.receive_json()
                 msg_type = data.get("type")
                 if running and not running.done() and msg_type in {
-                    "chat", "load_session", "new_session",
+                    "chat", "load_session", "new_session", "save_session",
                 }:
                     await ws.send_json({
                         "type": "system_message", "content": "请等待当前回复完成。",

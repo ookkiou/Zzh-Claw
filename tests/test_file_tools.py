@@ -207,7 +207,34 @@ def test_read_file_range_keeps_original_line_numbers(workspace, bounds, expected
 
 @pytest.mark.parametrize('bounds', [{'start_line': True}, {'end_line': 0},
                                     {'start_line': '2'}, {'start_line': 3, 'end_line': 2},
-                                    {'start_line': 8}])
+                                    {'start_line': 8}, {'max_chars': 0}, {'max_chars': True}])
 def test_read_file_range_rejects_invalid_bounds(workspace, bounds):
     workspace.write('note.txt', '一\n二\n三')
     assert read_file('note.txt', **bounds).error_code == 'invalid_arguments'
+
+
+def test_read_file_caps_unbounded_full_read_without_tool_error(workspace):
+    workspace.write('big.txt', 'a' * 30 + 'b' * 30)
+
+    result = read_file('big.txt', max_chars=30)
+
+    assert result.startswith('a' * 30)
+    assert 'b' not in result
+    assert '内容已截断' in result
+    assert result.error_code is None
+    assert result.metadata == {'truncated': True, 'max_chars': 30}
+
+
+def test_read_file_range_caps_large_ranges_and_single_long_line(workspace):
+    workspace.write('lines.txt', '123456\n789012\nabcdef\n')
+    multi = read_file('lines.txt', start_line=1, end_line=3, max_chars=20)
+    assert multi.startswith('行 1–2：\n1: 123456\n2: 789012\n')
+    assert '3: abcdef' not in multi
+    assert multi.error_code is None
+    assert multi.metadata == {'truncated': True, 'max_chars': 20}
+
+    workspace.write('single.txt', 'x' * 100)
+    single = read_file('single.txt', start_line=1, end_line=1, max_chars=15)
+    assert single.startswith('行 1–1：\n1: ' + 'x' * 12)
+    assert '内容已截断' in single
+    assert single.error_code is None

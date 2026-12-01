@@ -220,6 +220,8 @@ def test_web_keeps_manual_rename_made_while_title_request_is_pending(
             assert ws.receive_json()["type"] == "chat_started"
             ws.send_json({"type": "new_session"})
             assert ws.receive_json()["content"] == "请等待当前回复完成。"
+            ws.send_json({"type": "save_session"})
+            assert ws.receive_json()["content"] == "请等待当前回复完成。"
             assert (
                 client.patch(
                     f"/api/sessions/{session_id}", json={"name": "保留我的名称"}
